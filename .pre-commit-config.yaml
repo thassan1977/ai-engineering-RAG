@@ -3,7 +3,7 @@ repos:
     rev: v0.17.6
     hooks:
       # Run the linter (with auto-fix for safe issues like import sorting)
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       # Run the formatter
       - id: ruff-format

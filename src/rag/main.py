@@ -1,6 +1,5 @@
 import math
 
-import rag.utils.dataset as dataset
 from rag.metric.ndcg import NDCG
 from rag.metric.precision import Precision
 from rag.metric.recall import Recall
@@ -10,6 +9,7 @@ from rag.provider.embedding.sentence_embed_provider import SentenceEmbedProvider
 from rag.provider.storage_provider import StorageProvider
 from rag.ranker.bm25ranker import Bm25Ranker
 from rag.ranker.semanticranker import SemanticRanker
+from rag.utils import dataset
 from rag.utils.evaluate import Evaluator
 
 MAX_MEAN_ALLOWED_DROP = 0.01

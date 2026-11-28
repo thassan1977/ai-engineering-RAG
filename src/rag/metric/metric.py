@@ -8,11 +8,10 @@ class Metric(ABC):
     k: int
 
     def __init__(self, k: int):
+        if isinstance(k, bool) or not isinstance(k, int):
+            raise TypeError("k must be an integer")
         if k <= 0:
             raise ValueError("k must be a positive integer")
-        if not isinstance(k, int):
-            raise TypeError("k must be an integer")
-
         self.k = k
 
     @abstractmethod

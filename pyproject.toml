@@ -34,7 +34,7 @@ packages = ["src/rag"]
 # --- Linter & Formatter (Ruff) ---
 [tool.ruff]
 line-length = 119
-target-version = "py310"
+target-version = "py312"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -48,3 +48,6 @@ mypy_path = ["src"]
 packages = ["rag"]
 strict = true
 ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
