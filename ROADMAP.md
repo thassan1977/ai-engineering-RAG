@@ -13,7 +13,7 @@ This is the step-by-step plan for taking this lab from a toy dataset to a produc
 
 | Phase | Steps | Status |
 |---|---|---|
-| 0. Foundations | 0.1 – 0.4 | ⬜ Not started |
+| 0. Foundations | 0.1 – 0.4 | 🟡 in progress |
 | 1. Real documents and ingestion | 1.1 – 1.5 | ⬜ Not started |
 | 2. Evaluation data | 2.1 – 2.3 | ⬜ Not started |
 | 3. Retrieval at scale | 3.1 – 3.6 | ⬜ Not started |
@@ -52,25 +52,25 @@ Goal: make the existing code trustworthy.
 
 ### 0.1 Project structure and tooling
 
-- [ ] Move to a `src/` layout with `pyproject.toml`
-- [ ] Manage environments with `uv`
-- [ ] Add `ruff` (lint and format), `mypy` and `pre-commit`
-- [ ] Fix `.gitignore` (add `.DS_Store`) and remove the committed `.DS_Store`
+- [✅] Move to a `src/` layout with `pyproject.toml`
+- [✅] Manage environments with `uv`
+- [✅] Add `ruff` (lint and format), `mypy` and `pre-commit`
+- [✅] Fix `.gitignore` (add `.DS_Store`) and remove the committed `.DS_Store`
 - **Done when:**
   - [ ] `uv sync && ruff check && mypy src` all pass
 
 ### 0.2 Tests for everything that exists
 
-- [ ] Hand-computed test cases for Recall, Precision, RR and NDCG
-- [ ] BM25 on a 3-document corpus
-- [ ] Chunk boundary cases
-- [ ] Evaluator, `compare_reports` and `check_regression`
-- [ ] RRF with fake rankers
-- [ ] Fix the RRF bug (the semantic loop runs twice)
-- [ ] Make NDCG and the other metrics agree on all-zero judgments (`0` vs `None`)
+- [✅] Hand-computed test cases for Recall, Precision, RR and NDCG
+- [✅] BM25 on a 3-document corpus
+- [✅] Chunk boundary cases
+- [✅] Evaluator, `compare_reports` and `check_regression`
+- [✅] RRF with fake rankers
+- [✅] Fix the RRF bug (the semantic loop runs twice)
+- [✅] Make NDCG and the other metrics agree on all-zero judgments (`0` vs `None`)
 - **Done when:**
-  - [ ] The RRF test failed on the old code and passes after the fix
-  - [ ] Coverage on core modules is 85% or higher
+  - [✅] The RRF test failed on the old code and passes after the fix
+  - [✅] Coverage on core modules is 85% or higher
 
 ### 0.3 Configuration
 

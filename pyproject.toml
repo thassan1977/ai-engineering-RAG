@@ -9,13 +9,13 @@ description = "Transform a learning project of RAG with all used concepts and al
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-
     # Semantic embeddings and SentenceTransformer models
     "sentence-transformers==6.3.0",
     # Explicitly pinned because sentence-transformers uses PyTorch underneath.
     "torch==2.10.0",
     # Used by embedding conversion and numerical utilities.
     "numpy==2.2.6",
+    "pydantic-settings[yaml]>=2.16.3",
 ]
 
 # Development tools. uv installs the "dev" group by default on `uv sync`.
