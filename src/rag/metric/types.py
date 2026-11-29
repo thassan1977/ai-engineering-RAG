@@ -1,4 +1,3 @@
 from collections.abc import Mapping
-from typing import TypeAlias
 
-RelevanceJudgments: TypeAlias = Mapping[str, int]
+type RelevanceJudgments = Mapping[str, int]
