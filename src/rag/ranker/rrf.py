@@ -39,9 +39,6 @@ class HybridRanker(Ranker):
         for rank, doc_id in enumerate(semantic_results, start=1):
             fused_docs[doc_id] = fused_docs.get(doc_id, 0.0) + self.semantic_weight / (self.rrf_constant + rank)
 
-        for rank, doc_id in enumerate(semantic_results, start=1):
-            fused_docs[doc_id] = fused_docs.get(doc_id, 0.0) + self.semantic_weight / (self.rrf_constant + rank)
-
         ranked_docs = sorted(fused_docs.items(), key=lambda item: (-item[1], item[0]))
 
         return [doc_id for doc_id, _ in ranked_docs[:top_k]]

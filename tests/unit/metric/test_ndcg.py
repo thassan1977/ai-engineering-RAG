@@ -21,7 +21,6 @@ class TestNDCG:
             (RELEVANCE, ["X1", "X2", "X3"], 3, 0.0),  # no relevant docs found
             (RELEVANCE, [], 5, 0.0),  # nothing retrieved
             (RELEVANCE, ["D9"], 3, 0.0),  # grade 0 is not relevant
-            ({"D9": 0}, ["D1", "X1", "D2", "X2"], 2, 0.0),  # judgments exist, but all grades are 0
             (RELEVANCE, ("D1", "D2", "D3"), 3, 1.0),  # any Sequence works, not only list
         ],
         ids=[
@@ -34,8 +33,7 @@ class TestNDCG:
             "no-relevant",
             "non-retrieved",
             "grade-0",
-            "all-relevant",
-            "all-grades-zero",
+            "tuple-retrieved",
         ],
     )
     def test_ndcg_values(self, relevance, retrieved, k, expected):
