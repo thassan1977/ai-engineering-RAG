@@ -12,6 +12,8 @@ class Precision(Metric):
         if len(retrieved_ids) <= 0:
             return 0.0
         retrieved_set = set(retrieved_ids[: self.k])
+        if len(retrieved_ids[: self.k]) != len(retrieved_set):
+            raise ValueError("retrieved_ids must not have duplicate document IDs")
 
         hits = len(relevant_set & retrieved_set)
         return hits / self.k

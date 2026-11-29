@@ -11,6 +11,9 @@ class ReciprocalRank(Metric):
             return None
         if len(retrieved_ids) == 0:
             return 0.0
+        k_retrieved_set = set(retrieved_ids[: self.k])
+        if len(retrieved_ids[: self.k]) != len(k_retrieved_set):
+            raise ValueError("retrieved_ids must not have duplicate document IDs")
 
         for i, doc_id in enumerate(retrieved_ids[: self.k], start=1):
             if doc_id in relevant_set:

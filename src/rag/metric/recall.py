@@ -13,6 +13,8 @@ class Recall(Metric):
             return 0.0
 
         k_retrieved_set = set(retrieved_ids[: self.k])
+        if len(retrieved_ids[: self.k]) != len(k_retrieved_set):
+            raise ValueError("retrieved_ids must not have duplicate document IDs")
 
         intersection = len(relevant_set & k_retrieved_set)
         recall = intersection / len(relevant_set)
