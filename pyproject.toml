@@ -25,6 +25,7 @@ dev = [
     "ruff>=0.9.0",
     "mypy>=1.14.0",
     "pre-commit>=4.0.0",
+    "pytest-cov>=7.1.0",
 ]
 
 # Tell Hatchling where to find the package
@@ -51,9 +52,11 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--cov=rag --cov-report=term-missing"
 
 [tool.coverage.run]
 omit = ["src/rag/main.py", "src/rag/utils/dataset.py"]
 
 [tool.coverage.report]
 fail_under = 85
+

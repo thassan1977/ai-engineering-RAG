@@ -16,7 +16,7 @@ class EmbedBase(ABC):
             device=device,
         )
 
-        self.dimension = self.model.get_sentence_embedding_dimension()
+        self.dimension = self.model.get_embedding_dimension()
 
     @abstractmethod
     def embed_document(self, text: str) -> tuple[float, ...]:
