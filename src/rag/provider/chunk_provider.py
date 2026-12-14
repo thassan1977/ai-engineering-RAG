@@ -29,10 +29,10 @@ class ChunkProvider:
         if document is None:
             raise ValueError("Document cannot be null")
 
-        if document.text is None or document.text.strip() == "":
+        if document.text is None or document.content.strip() == "":
             raise ValueError("Document text cannot be None or empty")
 
-        tokens = self.tokenizer.tokenize(document.text)
+        tokens = self.tokenizer.tokenize(document.content)
         if not tokens:
             raise ValueError("document has no tokens after tokenization")
 

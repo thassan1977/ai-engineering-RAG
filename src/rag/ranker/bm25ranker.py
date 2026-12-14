@@ -35,7 +35,7 @@ class Bm25Ranker(Ranker):
             if doc.id in self.doc_tokens:
                 raise ValueError(f"Duplicate document ID: {doc.id}")
 
-            self.doc_tokens[doc.id] = Tokenizer.tokenize(doc.text)
+            self.doc_tokens[doc.id] = Tokenizer.tokenize(doc.content)
             self.doc_lengths[doc.id] = len(self.doc_tokens[doc.id])
             for token in set(self.doc_tokens[doc.id]):
                 self.doc_frequency[token] = self.doc_frequency.get(token, 0) + 1
