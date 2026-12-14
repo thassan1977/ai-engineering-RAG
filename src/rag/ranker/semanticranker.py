@@ -1,7 +1,6 @@
 import math
-from dataclasses import replace
 
-from rag.model.chunk import Chunk
+from rag.model.chunk import EmbeddedChunk
 from rag.model.document import Document
 from rag.model.query import Query
 from rag.provider.chunk_provider import ChunkProvider
@@ -11,16 +10,13 @@ from rag.ranker.ranker import Ranker
 
 
 class SemanticRanker(Ranker):
-    MAX_CHUNK_SIZE = 5  # Maximum chunk size tokens normal 200 -> 500
-    MAX_OVERLAP_SIZE = 2  # Maximum overlap size tokens normal 20 -> 50 (10% of chunk size)
-
     documents: list[Document]
     # providers for embedding, chunking, and storage
     embedding_provider: EmbedBase
     chunk_provider: ChunkProvider
     storage_provider: StorageProvider
 
-    doc_embeddings: dict[str, list[Chunk]]
+    doc_embeddings: dict[str, list[EmbeddedChunk]]
 
     # semantic ranker use chuncks of dcument not whole document
     # and use cosine similarity to compare the chunks with the query embedding
@@ -47,9 +43,9 @@ class SemanticRanker(Ranker):
             embedded_chunks = []
 
             for chunk in chunks:
-                embedded_chunk = replace(chunk, embedding=tuple(self.embedding_provider.embed_document(chunk.text)))
-                embedded_chunks.append(embedded_chunk)
-                self.storage_provider.save_chunk(document.id, embedded_chunk)
+                embedding = tuple(self.embedding_provider.embed_document(chunk.text))
+                embedded_chunks.append(EmbeddedChunk(chunk=chunk, embedding=embedding))
+                self.storage_provider.save_chunk(document.id, chunk)
 
             self.doc_embeddings[document.id] = embedded_chunks
 
@@ -78,8 +74,8 @@ class SemanticRanker(Ranker):
         for document_id, chunks in self.doc_embeddings.items():
             doc_score = -math.inf
 
-            for chunk in chunks:
-                similarity = self.cosine_similarity(query_embedding, chunk.embedding)
+            for embedded_chunk in chunks:
+                similarity = self.cosine_similarity(query_embedding, embedded_chunk.embedding)
                 doc_score = max(doc_score, similarity)
             # doc score is the maximum similarity among its chunks
             similarities.append((document_id, doc_score))

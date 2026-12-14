@@ -2,6 +2,7 @@
 
 import pytest
 
+from factories import make_document
 from rag.model.document import Document
 from rag.model.query import Query
 from rag.provider.chunk_provider import ChunkProvider
@@ -43,7 +44,9 @@ def make_ranker(documents: list[Document], embedder: FakeEmbedder | None = None)
 
 class TestSemanticRanking:
     def test_closest_document_ranks_first(self):
-        ranker = make_ranker([Document("CAT", "cat cat"), Document("DOG", "dog dog"), Document("FISH", "fish fish")])
+        ranker = make_ranker(
+            [make_document("CAT", "cat cat"), make_document("DOG", "dog dog"), make_document("FISH", "fish fish")]
+        )
         assert ranker.rank(Query("Q", "dog"), 1) == ["DOG"]
 
     def test_document_score_is_best_chunk_not_average(self):
@@ -52,22 +55,24 @@ class TestSemanticRanking:
         # Max wins -> A first. If the code averaged chunks, B would win.
         ranker = make_ranker(
             [
-                Document("A", "dog dog fish fish fish fish"),
-                Document("B", "cat dog cat dog"),
+                make_document("A", "dog dog fish fish fish fish"),
+                make_document("B", "cat dog cat dog"),
             ]
         )
         assert ranker.rank(Query("Q", "dog"), 2) == ["A", "B"]
 
     def test_top_k_truncates(self):
-        ranker = make_ranker([Document("CAT", "cat cat"), Document("DOG", "dog dog"), Document("FISH", "fish fish")])
+        ranker = make_ranker(
+            [make_document("CAT", "cat cat"), make_document("DOG", "dog dog"), make_document("FISH", "fish fish")]
+        )
         assert len(ranker.rank(Query("Q", "dog"), 2)) == 2
 
     def test_top_k_larger_than_corpus_returns_all(self):
-        ranker = make_ranker([Document("CAT", "cat cat"), Document("DOG", "dog dog")])
+        ranker = make_ranker([make_document("CAT", "cat cat"), make_document("DOG", "dog dog")])
         assert sorted(ranker.rank(Query("Q", "dog"), 10)) == ["CAT", "DOG"]
 
     def test_ties_break_by_document_id(self):
-        ranker = make_ranker([Document("B", "dog dog"), Document("A", "dog dog")])
+        ranker = make_ranker([make_document("B", "dog dog"), make_document("A", "dog dog")])
         assert ranker.rank(Query("Q", "dog"), 2) == ["A", "B"]
 
     def test_empty_corpus_returns_empty(self):
@@ -77,16 +82,18 @@ class TestSemanticRanking:
 class TestSemanticIndexing:
     def test_every_chunk_is_embedded_and_stored(self):
         storage = StorageProvider()
-        ranker = SemanticRanker(FakeEmbedder(), ChunkProvider(2, 0), storage, [Document("A", "cat cat dog dog")])
+        ranker = SemanticRanker(FakeEmbedder(), ChunkProvider(2, 0), storage, [make_document("A", "cat cat dog dog")])
 
         stored = storage.data["A"]
         assert [chunk.text for chunk in stored] == ["cat cat", "dog dog"]
-        assert [chunk.embedding for chunk in stored] == [(2.0, 0.0, 0.0), (0.0, 2.0, 0.0)]
-        assert ranker.doc_embeddings["A"] == stored
+
+        embedded = ranker.doc_embeddings["A"]
+        assert [item.chunk for item in embedded] == stored
+        assert [item.embedding for item in embedded] == [(2.0, 0.0, 0.0), (0.0, 2.0, 0.0)]
 
     def test_documents_are_embedded_once_not_per_query(self):
         embedder = FakeEmbedder()
-        ranker = make_ranker([Document("A", "cat cat dog dog")], embedder)  # 2 chunks
+        ranker = make_ranker([make_document("A", "cat cat dog dog")], embedder)  # 2 chunks
         ranker.rank(Query("Q1", "cat"), 1)
         ranker.rank(Query("Q2", "dog"), 1)
 
@@ -123,9 +130,9 @@ class TestSemanticValidation:
     )
     def test_empty_query_raises(self, query):
         with pytest.raises(ValueError, match="query must not be empty"):
-            make_ranker([Document("A", "cat cat")]).rank(query, 1)
+            make_ranker([make_document("A", "cat cat")]).rank(query, 1)
 
     @pytest.mark.parametrize("k", [0, -1], ids=["zero-k", "negative-k"])
     def test_invalid_top_k_raises(self, k):
         with pytest.raises(ValueError, match="top_k must be positive"):
-            make_ranker([Document("A", "cat cat")]).rank(Query("Q", "cat"), k)
+            make_ranker([make_document("A", "cat cat")]).rank(Query("Q", "cat"), k)

@@ -52,10 +52,11 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 addopts = "--cov=rag --cov-report=term-missing"
 
 [tool.coverage.run]
-omit = ["src/rag/main.py", "src/rag/utils/dataset.py"]
+omit = ["src/rag/main.py"]
 
 [tool.coverage.report]
 fail_under = 85

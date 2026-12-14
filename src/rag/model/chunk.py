@@ -1,4 +1,3 @@
-from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -8,5 +7,11 @@ class Chunk:
     doc_id: str
     text: str
     section_path: str
-    character_offsets: Mapping[str, str]
+    character_offsets: tuple[int, int]
     token_count: int
+
+
+@dataclass(frozen=True)
+class EmbeddedChunk:
+    chunk: Chunk
+    embedding: tuple[float, ...]

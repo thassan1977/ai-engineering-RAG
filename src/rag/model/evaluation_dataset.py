@@ -1,7 +1,11 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from xml.dom.minidom import Document
 
+from rag.metric.types import RelevanceJudgments
+from rag.model.document import Document
 from rag.model.query import Query
+
+VALID_GRADES = (0, 1, 2)
 
 
 @dataclass(frozen=True)
@@ -9,11 +13,17 @@ class EvaluationDataset:
     name: str
     documents: list[Document]
     queries: list[Query]
-    judjements: dict[str, dict[str, int]]
-    by_id: dict[str, Document] = field(init=False, repr=False)
+    judgments: Mapping[str, RelevanceJudgments]
+    documents_by_id: dict[str, Document] = field(init=False, repr=False)
+    queries_by_id: dict[str, Query] = field(init=False, repr=False)
 
-    def __post_init__(self):
-        object.__setattr__(self, "by_id", {document.id: document for document in self.documents})
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "documents_by_id", {document.id: document for document in self.documents})
+        object.__setattr__(self, "queries_by_id", {query.id: query for query in self.queries})
+
+    @property
+    def judged_queries(self) -> list[Query]:
+        return [query for query in self.queries if query.id in self.judgments]
 
     def validate(self) -> None:
         # Duplicate document IDs
@@ -29,9 +39,7 @@ class EvaluationDataset:
             raise ValueError(f"{self.name}: duplicate query IDs found")
 
         # Unknown query references
-        known_queries = set(query_ids)
-
-        unknown_queries = set(self.judgments) - known_queries
+        unknown_queries = set(self.judgments) - set(query_ids)
 
         if unknown_queries:
             raise ValueError(f"{self.name}: judgments reference unknown queries: {sorted(unknown_queries)}")
@@ -50,7 +58,7 @@ class EvaluationDataset:
         # Validate relevance grades
         for query_id, query_judgments in self.judgments.items():
             for doc_id, grade in query_judgments.items():
-                if grade not in (0, 1, 2):
+                if grade not in VALID_GRADES:
                     raise ValueError(
                         f"{self.name}: invalid relevance grade {grade} for query '{query_id}', document '{doc_id}'"
                     )

@@ -3,42 +3,41 @@ import datetime
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, Literal
 
-from rag.metric.types import RelevanceJudgments
-from rag.model.document import Document
+from rag.model.document import Document, compute_content_hash
 from rag.model.evaluation_dataset import EvaluationDataset
 from rag.model.query import Query
 
-T = TypeVar("T")
-
-
 CORPUS_FILE = "corpus.jsonl"
 QUERIES_FILE = "queries.jsonl"
-JUDGMENTS_FILE = "qrels/train.tsv"
+JUDGMENTS_DIR = "qrels"
+
+Split = Literal["train", "test"]
 
 
-def to_query(data: dict) -> Query:
+def to_query(data: dict[str, Any]) -> Query:
     return Query(
         id=data["_id"],
         text=data["text"],
     )
 
 
-def to_document(data: dict) -> Document:
+def to_document(data: dict[str, Any]) -> Document:
+    content = data["text"]
     return Document(
         id=data["_id"],
         source="scifact",
         title=data["title"],
         url=None,
         metadata={},
-        content_hash="",
+        content_hash=compute_content_hash(content),
         ingested_at=datetime.datetime.now(datetime.UTC),
-        content=data["text"],
+        content=content,
     )
 
 
-def load_jsonl(path: Path, factory: Callable[[dict], T]) -> list[T]:
+def load_jsonl[T](path: Path, factory: Callable[[dict[str, Any]], T]) -> list[T]:
     records: list[T] = []
 
     with path.open("r", encoding="utf-8") as file:
@@ -50,7 +49,7 @@ def load_jsonl(path: Path, factory: Callable[[dict], T]) -> list[T]:
                 data = json.loads(line)
                 record = factory(data)
                 records.append(record)
-            except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
                 raise ValueError(f"Failed to parse {path}:{line_number}: {exc}") from exc
 
     return records
@@ -64,9 +63,9 @@ def load_queries(root: Path) -> list[Query]:
     return load_jsonl(root / QUERIES_FILE, to_query)
 
 
-def load_judgments(root: Path) -> RelevanceJudgments:
-    path = root / JUDGMENTS_FILE
-    judgments: RelevanceJudgments = {}
+def load_judgments(root: Path, split: Split = "train") -> dict[str, dict[str, int]]:
+    path = root / JUDGMENTS_DIR / f"{split}.tsv"
+    judgments: dict[str, dict[str, int]] = {}
 
     with path.open("r", encoding="utf-8", newline="") as file:
         reader = csv.reader(file, delimiter="\t")
@@ -81,15 +80,15 @@ def load_judgments(root: Path) -> RelevanceJudgments:
 
             try:
                 if len(row) == 3:
-                    query_id, doc_id, grade = row
+                    query_id, doc_id, raw_grade = row
                 elif len(row) == 4:
-                    query_id, _, doc_id, grade = row
+                    query_id, _, doc_id, raw_grade = row
                 else:
                     raise ValueError(f"Expected 3 or 4 columns, got {len(row)}")
 
                 query_id = query_id.strip()
                 doc_id = doc_id.strip()
-                grade = int(grade.strip())
+                grade = int(raw_grade.strip())
 
                 if not query_id or not doc_id:
                     raise ValueError("Empty query or document ID")
@@ -110,17 +109,17 @@ def load_judgments(root: Path) -> RelevanceJudgments:
     return judgments
 
 
-def load_scifact(root: Path) -> EvaluationDataset:
+def load_scifact(root: Path, split: Split = "train") -> EvaluationDataset:
     # SciFact-specific file reading and parsing.
     documents = load_documents(root)
     queries = load_queries(root)
-    judgments = load_judgments(root)
+    judgments = load_judgments(root, split)
 
-    evalDs = EvaluationDataset(
+    dataset = EvaluationDataset(
         name="scifact",
         documents=documents,
         queries=queries,
         judgments=judgments,
     )
-    evalDs.validate()
-    return evalDs
+    dataset.validate()
+    return dataset

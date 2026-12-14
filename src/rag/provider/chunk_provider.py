@@ -29,25 +29,36 @@ class ChunkProvider:
         if document is None:
             raise ValueError("Document cannot be null")
 
-        if document.text is None or document.content.strip() == "":
-            raise ValueError("Document text cannot be None or empty")
+        if document.content is None or document.content.strip() == "":
+            raise ValueError("Document content cannot be None or empty")
 
-        tokens = self.tokenizer.tokenize(document.content)
-        if not tokens:
+        spans = self.tokenizer.tokenize_with_spans(document.content)
+        if not spans:
             raise ValueError("document has no tokens after tokenization")
 
         step = self.chunk_size - self.chunk_overlap
         chunks: list[Chunk] = []
 
-        for start in range(0, len(tokens), step):
-            chunk_tokens = tokens[start : start + self.chunk_size]
+        for start in range(0, len(spans), step):
+            chunk_spans = spans[start : start + self.chunk_size]
 
-            if not chunk_tokens:
+            if not chunk_spans:
                 break
 
-            chunk_id = f"{document.id}_{len(chunks)}"
-            chunks.append(Chunk(document.id, chunk_id, " ".join(chunk_tokens)))
+            start_char = chunk_spans[0][1]
+            end_char = chunk_spans[-1][2]
 
-            if start + self.chunk_size >= len(tokens):
+            chunks.append(
+                Chunk(
+                    id=f"{document.id}_{len(chunks)}",
+                    doc_id=document.id,
+                    text=document.content[start_char:end_char],
+                    section_path="",
+                    character_offsets=(start_char, end_char),
+                    token_count=len(chunk_spans),
+                )
+            )
+
+            if start + self.chunk_size >= len(spans):
                 break
         return chunks
