@@ -2,19 +2,19 @@
 
 import pytest
 
-from rag.model.document import Document
+from factories import make_document
 from rag.model.query import Query
 from rag.ranker.bm25ranker import Bm25Ranker
 
 DOCUMENTS = [
-    Document("D1", "cats sit on the mat. the cat has sharp claws, and it is very agile."),
-    Document("D2", "dogs play in the garden. the dog loves a ball and is very playful."),
-    Document("D3", "cats and dogs are friendly. dogs have soft tails."),
-    Document("D4", "dogs chase balls outside. the puppies run across the yard."),
-    Document("D5", "the garden has flowers and trees. bees fly between the plants."),
-    Document("D6", "kittens sleep in a warm basket. the small cats enjoy soft blankets."),
-    Document("D7", "a black cat climbs the wooden fence. it watches birds in the garden."),
-    Document("D8", "the puppy plays with a red ball. its owner throws the ball across the yard."),
+    make_document("D1", "cats sit on the mat. the cat has sharp claws, and it is very agile."),
+    make_document("D2", "dogs play in the garden. the dog loves a ball and is very playful."),
+    make_document("D3", "cats and dogs are friendly. dogs have soft tails."),
+    make_document("D4", "dogs chase balls outside. the puppies run across the yard."),
+    make_document("D5", "the garden has flowers and trees. bees fly between the plants."),
+    make_document("D6", "kittens sleep in a warm basket. the small cats enjoy soft blankets."),
+    make_document("D7", "a black cat climbs the wooden fence. it watches birds in the garden."),
+    make_document("D8", "the puppy plays with a red ball. its owner throws the ball across the yard."),
 ]
 
 
@@ -58,24 +58,28 @@ class TestBm25Scoring:
         # "apple" is in every doc (low IDF); "zebra" is in one (high IDF)
         ranker = Bm25Ranker(
             [
-                Document("A", "apple apple banana"),
-                Document("B", "apple zebra banana"),
-                Document("C", "apple banana cherry"),
+                make_document("A", "apple apple banana"),
+                make_document("B", "apple zebra banana"),
+                make_document("C", "apple banana cherry"),
             ]
         )
         assert ranker.rank(Query("Q", "apple zebra"), 1) == ["B"]
 
     def test_higher_term_frequency_ranks_higher(self):
-        ranker = Bm25Ranker([Document("A", "cat dog bird"), Document("B", "cat cat bird"), Document("C", "fish")])
+        ranker = Bm25Ranker(
+            [make_document("A", "cat dog bird"), make_document("B", "cat cat bird"), make_document("C", "fish")]
+        )
         assert ranker.rank(Query("Q", "cat"), 2) == ["B", "A"]
 
     def test_shorter_document_ranks_higher_for_same_tf(self):
         # same tf, but B is longer -> length normalization lowers B
-        ranker = Bm25Ranker([Document("A", "cat dog"), Document("B", "cat dog bird fish lion"), Document("C", "x")])
+        ranker = Bm25Ranker(
+            [make_document("A", "cat dog"), make_document("B", "cat dog bird fish lion"), make_document("C", "x")]
+        )
         assert ranker.rank(Query("Q", "cat"), 2) == ["A", "B"]
 
     def test_ties_break_by_document_id(self):
-        ranker = Bm25Ranker([Document("B", "cat dog"), Document("A", "cat dog"), Document("C", "fish")])
+        ranker = Bm25Ranker([make_document("B", "cat dog"), make_document("A", "cat dog"), make_document("C", "fish")])
         assert ranker.rank(Query("Q", "cat"), 2) == ["A", "B"]  # identical docs -> stable ID order
 
     def test_empty_corpus_returns_empty(self):
@@ -105,7 +109,7 @@ class TestBm25Validation:
 
     def test_duplicate_document_id_raises(self):
         with pytest.raises(ValueError, match="Duplicate document ID: D1"):
-            Bm25Ranker([Document("D1", "a"), Document("D1", "b")])
+            Bm25Ranker([make_document("D1", "a"), make_document("D1", "b")])
 
     @pytest.mark.parametrize(
         ("k1", "b", "message"),

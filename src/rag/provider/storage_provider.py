@@ -18,4 +18,3 @@ class StorageProvider:
         if key not in self.data:
             self.data[key] = []
         self.data[key].append(chunk)
-        # print(f'Saved chunk docID={chunk.document_id}, chunkID= {chunk.chunk_id}, chunkText {chunk.text}')
