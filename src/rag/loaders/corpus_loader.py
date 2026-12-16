@@ -1,4 +1,3 @@
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +8,7 @@ from rag.model.document import Document
 @dataclass(frozen=True, slots=True)
 class LoadIssue:
     """A recoverable issue encountered during corpus ingestion."""
+
     source: str
     message: str
     line_number: int | None = None

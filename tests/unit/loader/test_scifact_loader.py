@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 
@@ -6,7 +5,6 @@ import pytest
 
 from rag.loaders.corpus_loader import (
     CorpusLoadError,
-    LoadIssue,
 )
 from rag.loaders.scifact_loader import (
     SciFactLoader,
@@ -21,12 +19,7 @@ from rag.loaders.scifact_loader import (
 from rag.model.document import Document, compute_content_hash
 from rag.model.query import Query
 
-
-REAL_SCIFACT = (
-    Path(__file__).parent.parent.parent.parent
-    / "data"
-    / "scifact"
-)
+REAL_SCIFACT = Path(__file__).parent.parent.parent.parent / "data" / "scifact"
 
 needs_real_scifact = pytest.mark.skipif(
     not (REAL_SCIFACT / "corpus.jsonl").is_file(),
@@ -82,7 +75,6 @@ def write_scifact(
 
 
 class TestSciFactLoader:
-
     @pytest.fixture
     def loader(self) -> SciFactLoader:
         return SciFactLoader()
@@ -153,13 +145,9 @@ class TestSciFactLoader:
 
         assert issues == []
 
-        assert documents[0].content_hash == (
-            compute_content_hash("Scientific content")
-        )
+        assert documents[0].content_hash == (compute_content_hash("Scientific content"))
 
-        assert documents[0].content_hash != (
-            documents[1].content_hash
-        )
+        assert documents[0].content_hash != (documents[1].content_hash)
 
     def test_document_ingestion_timestamp_is_utc(
         self,
@@ -205,9 +193,7 @@ class TestSciFactLoader:
         path = tmp_path / "queries.jsonl"
 
         path.write_text(
-            '{"_id": "q1", "text": "Query one"}\n'
-            '\n'
-            '{"_id": "q2", "text": "Query two"}\n',
+            '{"_id": "q1", "text": "Query one"}\n\n{"_id": "q2", "text": "Query two"}\n',
             encoding="utf-8",
         )
 
@@ -223,9 +209,7 @@ class TestSciFactLoader:
         path = tmp_path / "invalid.jsonl"
 
         path.write_text(
-            '{"_id": "q1", "text": "valid"}\n'
-            '{"_id": "q2", invalid}\n'
-            '{"_id": "q3", "text": "valid"}\n',
+            '{"_id": "q1", "text": "valid"}\n{"_id": "q2", invalid}\n{"_id": "q3", "text": "valid"}\n',
             encoding="utf-8",
         )
 
@@ -363,8 +347,7 @@ class TestSciFactLoader:
         path = tmp_path / "corpus.jsonl"
 
         path.write_text(
-            '{"_id": "d1", "title": "Title", "text": "Content"}\n'
-            '{"_id": "d2", "title": 123, "text": "Invalid"}\n',
+            '{"_id": "d1", "title": "Title", "text": "Content"}\n{"_id": "d2", "title": 123, "text": "Invalid"}\n',
             encoding="utf-8",
         )
 
@@ -380,8 +363,7 @@ class TestSciFactLoader:
         path = tmp_path / "queries.jsonl"
 
         path.write_text(
-            '{"_id": "q1", "text": "Valid"}\n'
-            '{"_id": "q2"}\n',
+            '{"_id": "q1", "text": "Valid"}\n{"_id": "q2"}\n',
             encoding="utf-8",
         )
 
@@ -409,17 +391,13 @@ class TestSciFactLoader:
 
 
 class TestLoadJudgments:
-
     def test_beir_three_columns_with_header(
         self,
         tmp_path: Path,
     ) -> None:
         write_scifact(
             tmp_path,
-            "query-id\tcorpus-id\tscore\n"
-            "q1\td1\t1\n"
-            "q1\td2\t1\n"
-            "q2\td2\t1\n",
+            "query-id\tcorpus-id\tscore\nq1\td1\t1\nq1\td2\t1\nq2\td2\t1\n",
         )
 
         assert load_judgments(tmp_path) == {
@@ -535,7 +513,6 @@ class TestLoadJudgments:
 
 
 class TestLoadScifact:
-
     def test_builds_validated_dataset(
         self,
         tmp_path: Path,

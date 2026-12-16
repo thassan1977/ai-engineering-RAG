@@ -1,6 +1,6 @@
 from rag.loaders.corpus_loader import (
-    CorpusLoadError,
     CorpusLoader,
+    CorpusLoadError,
     LoadIssue,
 )
 from rag.loaders.kubernetes_loader import KubernetesLoader

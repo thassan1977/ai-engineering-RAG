@@ -1,15 +1,13 @@
-
 import datetime
 import hashlib
 from pathlib import Path
 
 from rag.loaders.corpus_loader import (
-    CorpusLoadError,
     CorpusLoader,
+    CorpusLoadError,
     LoadIssue,
 )
 from rag.model.document import Document, compute_content_hash
-
 
 SUPPORTED_EXTENSIONS = {".md", ".markdown"}
 
@@ -27,30 +25,21 @@ class KubernetesLoader(CorpusLoader):
     ) -> tuple[list[Document], list[LoadIssue]]:
 
         if not root.exists():
-            raise CorpusLoadError(
-                f"Kubernetes corpus does not exist: {root}"
-            )
+            raise CorpusLoadError(f"Kubernetes corpus does not exist: {root}")
 
         if not root.is_dir():
-            raise CorpusLoadError(
-                f"Kubernetes corpus root is not a directory: {root}"
-            )
+            raise CorpusLoadError(f"Kubernetes corpus root is not a directory: {root}")
 
         documents: list[Document] = []
         issues: list[LoadIssue] = []
 
         try:
             files = sorted(
-                path
-                for path in root.rglob("*")
-                if path.is_file()
-                and path.suffix.lower() in SUPPORTED_EXTENSIONS
+                path for path in root.rglob("*") if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
             )
 
         except OSError as exc:
-            raise CorpusLoadError(
-                f"Failed discovering Kubernetes documents: {exc}"
-            ) from exc
+            raise CorpusLoadError(f"Failed discovering Kubernetes documents: {exc}") from exc
 
         if not files:
             issues.append(
@@ -99,9 +88,7 @@ class KubernetesLoader(CorpusLoader):
 
                 relative_path = path.relative_to(root).as_posix()
 
-                document_id = hashlib.sha256(
-                    relative_path.encode("utf-8")
-                ).hexdigest()
+                document_id = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
 
                 if document_id in seen_ids:
                     issues.append(
@@ -129,9 +116,7 @@ class KubernetesLoader(CorpusLoader):
                         "format": "markdown",
                     },
                     content_hash=compute_content_hash(content),
-                    ingested_at=datetime.datetime.now(
-                        datetime.UTC
-                    ),
+                    ingested_at=datetime.datetime.now(datetime.UTC),
                     content=content,
                 )
 

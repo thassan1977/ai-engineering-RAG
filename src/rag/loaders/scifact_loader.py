@@ -1,5 +1,3 @@
-
-
 import csv
 import datetime
 import json
@@ -8,14 +6,13 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from rag.loaders.corpus_loader import (
-    CorpusLoadError,
     CorpusLoader,
+    CorpusLoadError,
     LoadIssue,
 )
 from rag.model.document import Document, compute_content_hash
 from rag.model.evaluation_dataset import EvaluationDataset
 from rag.model.query import Query
-
 
 CORPUS_FILE = "corpus.jsonl"
 QUERIES_FILE = "queries.jsonl"
@@ -39,9 +36,7 @@ def _validate_json_object(
     line_number: int,
 ) -> dict[str, Any]:
     if not isinstance(data, dict):
-        raise ValueError(
-            f"Expected JSON object in {path}:{line_number}"
-        )
+        raise ValueError(f"Expected JSON object in {path}:{line_number}")
 
     return data
 
@@ -113,9 +108,7 @@ def load_jsonl[T](
 
                 try:
                     data = json.loads(line)
-                    data = _validate_json_object(
-                        data, path, line_number
-                    )
+                    data = _validate_json_object(data, path, line_number)
 
                     record = factory(data)
 
@@ -123,9 +116,7 @@ def load_jsonl[T](
 
                     if isinstance(record_id, str):
                         if record_id in seen_ids:
-                            raise ValueError(
-                                f"Duplicate record ID: {record_id}"
-                            )
+                            raise ValueError(f"Duplicate record ID: {record_id}")
                         seen_ids.add(record_id)
 
                     records.append(record)
@@ -145,22 +136,16 @@ def load_jsonl[T](
                     )
 
     except (OSError, UnicodeError) as exc:
-        raise CorpusLoadError(
-            f"Failed reading {path}: {exc}"
-        ) from exc
+        raise CorpusLoadError(f"Failed reading {path}: {exc}") from exc
 
     return records, issues
 
 
-def load_documents(root: Path) -> tuple[
-    list[Document], list[LoadIssue]
-]:
+def load_documents(root: Path) -> tuple[list[Document], list[LoadIssue]]:
     return load_jsonl(root / CORPUS_FILE, to_document)
 
 
-def load_queries(root: Path) -> tuple[
-    list[Query], list[LoadIssue]
-]:
+def load_queries(root: Path) -> tuple[list[Query], list[LoadIssue]]:
     return load_jsonl(root / QUERIES_FILE, to_query)
 
 
@@ -174,9 +159,7 @@ def load_judgments(
     path = root / JUDGMENTS_DIR / f"{split}.tsv"
 
     if not path.is_file():
-        raise CorpusLoadError(
-            f"Judgments file not found: {path}"
-        )
+        raise CorpusLoadError(f"Judgments file not found: {path}")
 
     judgments: dict[str, dict[str, int]] = {}
 
@@ -192,11 +175,7 @@ def load_judgments(
                 if not row or not any(v.strip() for v in row):
                     continue
 
-                if (
-                    line_number == 1
-                    and row[0].strip().lower()
-                    in {"query-id", "query_id"}
-                ):
+                if line_number == 1 and row[0].strip().lower() in {"query-id", "query_id"}:
                     continue
 
                 try:
@@ -207,9 +186,7 @@ def load_judgments(
                         query_id, _, doc_id, raw_grade = row
 
                     else:
-                        raise ValueError(
-                            f"Expected 3 or 4 columns, got {len(row)}"
-                        )
+                        raise ValueError(f"Expected 3 or 4 columns, got {len(row)}")
 
                     query_id = query_id.strip()
                     doc_id = doc_id.strip()
@@ -222,29 +199,21 @@ def load_judgments(
                     if grade < 0:
                         raise ValueError("Negative relevance grade")
 
-                    query_judgments = judgments.setdefault(
-                        query_id, {}
-                    )
+                    query_judgments = judgments.setdefault(query_id, {})
 
                     if doc_id in query_judgments:
-                        raise ValueError(
-                            f"Duplicate judgment: {query_id}/{doc_id}"
-                        )
+                        raise ValueError(f"Duplicate judgment: {query_id}/{doc_id}")
 
                     query_judgments[doc_id] = grade
 
                 except ValueError as exc:
-                    raise ValueError(
-                        f"Invalid judgment in {path}:"
-                        f"{line_number}: {exc}"
-                    ) from exc
+                    raise ValueError(f"Invalid judgment in {path}:{line_number}: {exc}") from exc
 
     except (OSError, UnicodeError) as exc:
-        raise CorpusLoadError(
-            f"Failed reading judgments {path}: {exc}"
-        ) from exc
+        raise CorpusLoadError(f"Failed reading judgments {path}: {exc}") from exc
 
     return judgments
+
 
 def load_scifact(
     root: Path,
@@ -254,7 +223,6 @@ def load_scifact(
 
 
 class SciFactLoader(CorpusLoader):
-
     @property
     def name(self) -> str:
         return "scifact"
@@ -286,15 +254,9 @@ class SciFactLoader(CorpusLoader):
         issues = document_issues + query_issues
 
         if issues:
-            details = "\n".join(
-                f"{issue.source}:{issue.line_number}: "
-                f"{issue.message}"
-                for issue in issues
-            )
+            details = "\n".join(f"{issue.source}:{issue.line_number}: {issue.message}" for issue in issues)
 
-            raise CorpusLoadError(
-                f"SciFact evaluation ingestion failed:\n{details}"
-            )
+            raise CorpusLoadError(f"SciFact evaluation ingestion failed:\n{details}")
 
         judgments = load_judgments(root, split)
 
@@ -308,10 +270,6 @@ class SciFactLoader(CorpusLoader):
         dataset.validate()
 
         return dataset
-
-
-
-
 
 
 # import csv

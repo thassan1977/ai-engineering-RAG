@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 import pytest
@@ -9,7 +8,6 @@ from rag.model.document import Document, compute_content_hash
 
 
 class TestKubernetesLoader:
-
     @pytest.fixture
     def loader(self) -> KubernetesLoader:
         return KubernetesLoader()
@@ -22,14 +20,12 @@ class TestKubernetesLoader:
         (root / "tasks").mkdir(parents=True)
 
         (root / "concepts" / "architecture.md").write_text(
-            "# Kubernetes Architecture\n\n"
-            "Kubernetes is a container orchestration platform.",
+            "# Kubernetes Architecture\n\nKubernetes is a container orchestration platform.",
             encoding="utf-8",
         )
 
         (root / "tasks" / "networking.md").write_text(
-            "# Networking\n\n"
-            "Kubernetes provides networking capabilities.",
+            "# Networking\n\nKubernetes provides networking capabilities.",
             encoding="utf-8",
         )
 
@@ -51,10 +47,7 @@ class TestKubernetesLoader:
         assert len(documents) == 2
         assert issues == []
 
-        assert all(
-            isinstance(document, Document)
-            for document in documents
-        )
+        assert all(isinstance(document, Document) for document in documents)
 
     def test_loads_nested_directories(
         self,
@@ -82,10 +75,7 @@ class TestKubernetesLoader:
     ) -> None:
         documents, _ = loader.load_corpus(corpus_root)
 
-        assert all(
-            document.source == "kubernetes"
-            for document in documents
-        )
+        assert all(document.source == "kubernetes" for document in documents)
 
     def test_document_title_is_extracted(
         self,
@@ -94,10 +84,7 @@ class TestKubernetesLoader:
     ) -> None:
         documents, _ = loader.load_corpus(corpus_root)
 
-        document = next(
-            doc for doc in documents
-            if doc.metadata["path"] == "concepts/architecture.md"
-        )
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
         assert document.title == "Kubernetes Architecture"
 
@@ -115,10 +102,7 @@ class TestKubernetesLoader:
 
         documents, _ = loader.load_corpus(corpus_root)
 
-        document = next(
-            doc for doc in documents
-            if doc.metadata["path"] == "concepts/no-heading.md"
-        )
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/no-heading.md")
 
         assert document.title == "no-heading"
 
@@ -127,17 +111,11 @@ class TestKubernetesLoader:
         loader: KubernetesLoader,
         corpus_root: Path,
     ) -> None:
-        expected = (
-            "# Kubernetes Architecture\n\n"
-            "Kubernetes is a container orchestration platform."
-        )
+        expected = "# Kubernetes Architecture\n\nKubernetes is a container orchestration platform."
 
         documents, _ = loader.load_corpus(corpus_root)
 
-        document = next(
-            doc for doc in documents
-            if doc.metadata["path"] == "concepts/architecture.md"
-        )
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
         assert document.content == expected
 
@@ -148,14 +126,9 @@ class TestKubernetesLoader:
     ) -> None:
         documents, _ = loader.load_corpus(corpus_root)
 
-        document = next(
-            doc for doc in documents
-            if doc.metadata["path"] == "concepts/architecture.md"
-        )
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
-        assert document.content_hash == compute_content_hash(
-            document.content
-        )
+        assert document.content_hash == compute_content_hash(document.content)
 
     def test_document_metadata_contains_relative_path(
         self,
@@ -164,10 +137,7 @@ class TestKubernetesLoader:
     ) -> None:
         documents, _ = loader.load_corpus(corpus_root)
 
-        document = next(
-            doc for doc in documents
-            if doc.metadata["path"] == "concepts/architecture.md"
-        )
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
         assert document.metadata == {
             "path": "concepts/architecture.md",
@@ -182,15 +152,9 @@ class TestKubernetesLoader:
         first_documents, _ = loader.load_corpus(corpus_root)
         second_documents, _ = loader.load_corpus(corpus_root)
 
-        first_ids = {
-            document.metadata["path"]: document.id
-            for document in first_documents
-        }
+        first_ids = {document.metadata["path"]: document.id for document in first_documents}
 
-        second_ids = {
-            document.metadata["path"]: document.id
-            for document in second_documents
-        }
+        second_ids = {document.metadata["path"]: document.id for document in second_documents}
 
         assert first_ids == second_ids
 
@@ -212,10 +176,7 @@ class TestKubernetesLoader:
     ) -> None:
         documents, _ = loader.load_corpus(corpus_root)
 
-        paths = [
-            document.metadata["path"]
-            for document in documents
-        ]
+        paths = [document.metadata["path"] for document in documents]
 
         assert paths == sorted(paths)
 
@@ -344,8 +305,4 @@ class TestKubernetesLoader:
         documents, issues = loader.load_corpus(corpus_root)
 
         assert len(documents) == 2
-        assert any(
-            "outside corpus root" in issue.message
-            or "Symbolic links" in issue.message
-            for issue in issues
-        )
+        assert any("outside corpus root" in issue.message or "Symbolic links" in issue.message for issue in issues)

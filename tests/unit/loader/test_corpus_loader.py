@@ -1,4 +1,3 @@
-
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from rag.loaders.corpus_loader import (
 
 
 class TestLoadIssue:
-
     def test_creates_issue(self) -> None:
         issue = LoadIssue(
             source="corpus.jsonl",
@@ -42,7 +40,6 @@ class TestLoadIssue:
 
 
 class TestCorpusLoader:
-
     def test_cannot_instantiate_abstract_loader(self) -> None:
         with pytest.raises(TypeError):
             CorpusLoader()  # type: ignore[abstract]
@@ -50,7 +47,6 @@ class TestCorpusLoader:
     def test_concrete_loader_must_implement_name(self) -> None:
 
         class InvalidLoader(CorpusLoader):
-
             def load_corpus(self, root: Path):
                 return [], []
 
@@ -60,7 +56,6 @@ class TestCorpusLoader:
     def test_concrete_loader_must_implement_load_corpus(self) -> None:
 
         class InvalidLoader(CorpusLoader):
-
             @property
             def name(self) -> str:
                 return "invalid"

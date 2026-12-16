@@ -1,4 +1,3 @@
-
 from types import MappingProxyType
 
 import pytest
@@ -14,7 +13,6 @@ from rag.loaders.scifact_loader import SciFactLoader
 
 
 class TestCorpusRegistry:
-
     def test_registered_corpora(self) -> None:
         assert registered_corpora() == (
             "kubernetes",
@@ -73,7 +71,6 @@ class TestCorpusRegistry:
         ):
             create_corpus_loader(name)
 
-
     @pytest.mark.parametrize(
         "name",
         ["unknown", "beir", "invalid"],
@@ -84,6 +81,7 @@ class TestCorpusRegistry:
             match="Unsupported corpus",
         ):
             create_corpus_loader(name)
+
     def test_registry_is_read_only(self) -> None:
         assert isinstance(CORPUS_LOADERS, MappingProxyType)
 
@@ -92,7 +90,6 @@ class TestCorpusRegistry:
 
     def test_registry_contains_only_loader_classes(self) -> None:
         assert all(
-            isinstance(loader_class, type)
-            and issubclass(loader_class, CorpusLoader)
+            isinstance(loader_class, type) and issubclass(loader_class, CorpusLoader)
             for loader_class in CORPUS_LOADERS.values()
         )
