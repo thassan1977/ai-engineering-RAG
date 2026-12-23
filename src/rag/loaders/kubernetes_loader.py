@@ -1,6 +1,8 @@
 import datetime
-import hashlib
 from pathlib import Path
+from typing import Any
+
+import yaml
 
 from rag.configs.config import KubernetesSpec
 from rag.loaders.corpus_loader import (
@@ -10,7 +12,7 @@ from rag.loaders.corpus_loader import (
 )
 from rag.model.document import Document, compute_content_hash
 
-SUPPORTED_EXTENSIONS = {".md", ".markdown"}
+SUPPORTED_EXTENSIONS = (".markdown", ".md")
 
 
 class KubernetesLoader(CorpusLoader):
@@ -21,6 +23,9 @@ class KubernetesLoader(CorpusLoader):
     walking ``content_dir / scope`` keeps ingestion to the configured sections,
     and computing paths relative to ``content_dir`` preserves the scope prefix
     (e.g. ``concepts/...``) needed for stable IDs and URLs.
+
+    Each page is processed as: read -> split front matter from body -> clean the
+    body -> skip if empty -> hash (title + body) -> build the document.
     """
 
     def __init__(self, spec: KubernetesSpec) -> None:
@@ -49,7 +54,6 @@ class KubernetesLoader(CorpusLoader):
 
         documents: list[Document] = []
         issues: list[LoadIssue] = []
-
         seen_ids: set[str] = set()
 
         for relative_path, path in candidates:
@@ -61,6 +65,7 @@ class KubernetesLoader(CorpusLoader):
                     issues.append(
                         LoadIssue(
                             source=str(path),
+                            kind="outside_root",
                             message="File resolves outside content root",
                         )
                     )
@@ -70,50 +75,58 @@ class KubernetesLoader(CorpusLoader):
                     issues.append(
                         LoadIssue(
                             source=str(path),
+                            kind="symlink",
                             message="Symbolic links are not supported",
                         )
                     )
                     continue
 
-                content = path.read_text(encoding="utf-8")
+                raw = path.read_text(encoding="utf-8")
+                front_matter, body = _split_front_matter(raw)
+                content = body.strip()
 
-                if not content.strip():
+                # A front-matter-only page (e.g. a section _index.md) is common
+                # and recoverable, not a hard failure.
+                if not content:
                     issues.append(
                         LoadIssue(
                             source=str(path),
-                            message="Document is empty",
+                            kind="empty_document",
+                            message="Document has no body content",
                         )
                     )
                     continue
 
-                document_id = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
+                # Readable, extension-independent ID. ``_index`` is kept so a
+                # section page is distinct from a same-named leaf page.
+                document_id = _strip_extension(relative_path)
 
                 if document_id in seen_ids:
                     issues.append(
                         LoadIssue(
                             source=str(path),
-                            message="Duplicate document ID",
+                            kind="duplicate_id",
+                            message=f"Duplicate document ID: {document_id}",
                         )
                     )
                     continue
 
                 seen_ids.add(document_id)
 
-                title = self._extract_title(
-                    content,
-                    path.stem,
-                )
+                title = self._title(front_matter, path.stem)
 
                 document = Document(
                     id=document_id,
                     source=self.name,
                     title=title,
-                    url=self._build_url(relative_path),
+                    url=self._build_url(document_id),
                     metadata={
                         "path": relative_path,
                         "format": "markdown",
                     },
-                    content_hash=compute_content_hash(content),
+                    # Hash title + body so a title-only edit triggers re-ingestion
+                    # (the title is part of each chunk downstream).
+                    content_hash=compute_content_hash(f"{title}\n{content}"),
                     ingested_at=datetime.datetime.now(datetime.UTC),
                     content=content,
                 )
@@ -124,6 +137,7 @@ class KubernetesLoader(CorpusLoader):
                 issues.append(
                     LoadIssue(
                         source=str(path),
+                        kind="unreadable",
                         message=str(exc),
                     )
                 )
@@ -166,22 +180,17 @@ class KubernetesLoader(CorpusLoader):
 
         return sorted(discovered.items())
 
-    def _build_url(self, relative_path: str) -> str | None:
-        """Map a content-relative markdown path to its published site URL.
+    def _build_url(self, document_id: str) -> str | None:
+        """Map a content-relative document ID to its published site URL.
 
-        Hugo rules: drop the extension, drop a trailing ``_index`` segment,
-        lowercase, and publish under ``/docs/``. Returns ``None`` when the
-        manifest declares no ``base_url``.
+        Hugo rules: drop a trailing ``_index`` segment, lowercase, and publish
+        under ``/docs/``. Returns ``None`` when the manifest declares no
+        ``base_url``.
         """
         if self._spec.base_url is None:
             return None
 
-        slug = relative_path
-
-        for extension in (".markdown", ".md"):
-            if slug.endswith(extension):
-                slug = slug[: -len(extension)]
-                break
+        slug = document_id
 
         if slug == "_index":
             slug = ""
@@ -196,17 +205,52 @@ class KubernetesLoader(CorpusLoader):
         return f"{base}/{path_part}/"
 
     @staticmethod
-    def _extract_title(
-        content: str,
-        fallback: str,
-    ) -> str:
-        for line in content.splitlines():
-            stripped = line.strip()
+    def _title(front_matter: dict[str, Any], fallback: str) -> str:
+        """Title from front matter, then the filename.
 
-            if stripped.startswith("#"):
-                title = stripped.lstrip("#").strip()
+        The in-body ``#`` heading is deliberately ignored: a ``#`` in a fenced
+        code block (e.g. a shell comment) is not a title.
+        """
+        title = front_matter.get("title")
 
-                if title:
-                    return title
+        if isinstance(title, str) and title.strip():
+            return title.strip()
 
         return fallback
+
+
+def _strip_extension(relative_path: str) -> str:
+    for extension in SUPPORTED_EXTENSIONS:
+        if relative_path.endswith(extension):
+            return relative_path[: -len(extension)]
+
+    return relative_path
+
+
+def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
+    """Split a Hugo-style YAML front matter block from the body.
+
+    Returns ``(front_matter, body)``. When there is no well-formed ``---``
+    delimited block, the front matter is empty and the body is the whole text.
+    """
+    lines = text.splitlines(keepends=True)
+
+    if not lines or lines[0].strip() != "---":
+        return {}, text
+
+    for index in range(1, len(lines)):
+        if lines[index].strip() in ("---", "..."):
+            block = "".join(lines[1:index])
+            body = "".join(lines[index + 1 :])
+
+            try:
+                parsed = yaml.safe_load(block)
+            except yaml.YAMLError:
+                return {}, text
+
+            front_matter = parsed if isinstance(parsed, dict) else {}
+
+            return front_matter, body
+
+    # Unterminated front matter: treat the whole file as body.
+    return {}, text

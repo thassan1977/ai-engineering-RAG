@@ -8,6 +8,9 @@ from rag.loaders.corpus_loader import CorpusLoadError
 from rag.loaders.kubernetes_loader import KubernetesLoader
 from rag.model.document import Document, compute_content_hash
 
+ARCHITECTURE = "---\ntitle: Kubernetes Architecture\n---\n\nKubernetes is a container orchestration platform."
+NETWORKING = "---\ntitle: Networking\n---\n\nKubernetes provides networking capabilities."
+
 
 def make_loader(
     root: Path,
@@ -40,21 +43,17 @@ class TestKubernetesLoader:
         (root / "concepts").mkdir(parents=True)
         (root / "tasks").mkdir(parents=True)
 
-        (root / "concepts" / "architecture.md").write_text(
-            "# Kubernetes Architecture\n\nKubernetes is a container orchestration platform.",
-            encoding="utf-8",
-        )
-
-        (root / "tasks" / "networking.md").write_text(
-            "# Networking\n\nKubernetes provides networking capabilities.",
-            encoding="utf-8",
-        )
+        (root / "concepts" / "architecture.md").write_text(ARCHITECTURE, encoding="utf-8")
+        (root / "tasks" / "networking.md").write_text(NETWORKING, encoding="utf-8")
 
         return root
 
     @pytest.fixture
     def loader(self, corpus_root: Path) -> KubernetesLoader:
         return make_loader(corpus_root)
+
+    def architecture(self, documents: list[Document]) -> Document:
+        return next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
     def test_loader_name(
         self,
@@ -83,7 +82,7 @@ class TestKubernetesLoader:
         nested.mkdir()
 
         (nested / "scheduling.md").write_text(
-            "# Scheduling\n\nPod scheduling documentation.",
+            "Pod scheduling documentation.",
             encoding="utf-8",
         )
 
@@ -122,68 +121,118 @@ class TestKubernetesLoader:
 
         assert all(document.source == "kubernetes" for document in documents)
 
-    def test_document_title_is_extracted(
+    def test_title_from_front_matter(
         self,
         loader: KubernetesLoader,
     ) -> None:
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
+        assert self.architecture(documents).title == "Kubernetes Architecture"
 
-        assert document.title == "Kubernetes Architecture"
-
-    def test_document_title_uses_filename_fallback(
+    def test_title_uses_filename_fallback(
         self,
         loader: KubernetesLoader,
         corpus_root: Path,
     ) -> None:
-        path = corpus_root / "concepts" / "no-heading.md"
-
-        path.write_text(
-            "Documentation without a heading.",
+        (corpus_root / "concepts" / "no-front-matter.md").write_text(
+            "Documentation without front matter.",
             encoding="utf-8",
         )
 
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/no-heading.md")
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/no-front-matter.md")
 
-        assert document.title == "no-heading"
+        assert document.title == "no-front-matter"
 
-    def test_document_content_is_preserved(
+    def test_title_ignores_body_heading(
         self,
         loader: KubernetesLoader,
+        corpus_root: Path,
     ) -> None:
-        expected = "# Kubernetes Architecture\n\nKubernetes is a container orchestration platform."
+        # A "#" inside a fenced code block (a shell comment) must not be a title.
+        (corpus_root / "concepts" / "run-pod.md").write_text(
+            "```bash\n# create the pod\nkubectl run nginx --image=nginx\n```",
+            encoding="utf-8",
+        )
 
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/run-pod.md")
 
-        assert document.content == expected
+        assert document.title == "run-pod"
 
-    def test_document_content_hash_is_computed(
-        self,
-        loader: KubernetesLoader,
-    ) -> None:
-        documents, _ = loader.load_corpus()
-
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
-
-        assert document.content_hash == compute_content_hash(document.content)
-
-    def test_document_metadata_contains_relative_path(
+    def test_document_content_excludes_front_matter(
         self,
         loader: KubernetesLoader,
     ) -> None:
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
+        assert self.architecture(documents).content == "Kubernetes is a container orchestration platform."
 
-        assert document.metadata == {
-            "path": "concepts/architecture.md",
-            "format": "markdown",
-        }
+    def test_document_content_hash_covers_title_and_body(
+        self,
+        loader: KubernetesLoader,
+    ) -> None:
+        documents, _ = loader.load_corpus()
+
+        document = self.architecture(documents)
+
+        assert document.content_hash == compute_content_hash(f"{document.title}\n{document.content}")
+
+    def test_title_only_edit_changes_hash(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        body = "Shared body content."
+
+        (corpus_root / "concepts" / "a.md").write_text(f"---\ntitle: Alpha\n---\n\n{body}", encoding="utf-8")
+        (corpus_root / "concepts" / "b.md").write_text(f"---\ntitle: Beta\n---\n\n{body}", encoding="utf-8")
+
+        documents, _ = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        hashes = {doc.metadata["path"]: doc.content_hash for doc in documents}
+
+        assert hashes["concepts/a.md"] != hashes["concepts/b.md"]
+
+    def test_id_is_readable_path_without_extension(
+        self,
+        loader: KubernetesLoader,
+    ) -> None:
+        documents, _ = loader.load_corpus()
+
+        assert self.architecture(documents).id == "concepts/architecture"
+
+    def test_id_keeps_index_segment(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "overview").mkdir()
+        (corpus_root / "concepts" / "overview" / "_index.md").write_text(
+            "---\ntitle: Overview\n---\n\nSection landing page.",
+            encoding="utf-8",
+        )
+
+        documents, _ = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        ids = {doc.id for doc in documents}
+
+        assert "concepts/overview/_index" in ids
+
+    def test_duplicate_id_across_extensions_is_reported(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        # foo.md and foo.markdown collapse to the same extension-free ID.
+        (corpus_root / "concepts" / "foo.md").write_text("First.", encoding="utf-8")
+        (corpus_root / "concepts" / "foo.markdown").write_text("Second.", encoding="utf-8")
+
+        documents, issues = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        ids = [doc.id for doc in documents]
+
+        assert ids.count("concepts/foo") == 1
+        assert any(issue.kind == "duplicate_id" for issue in issues)
 
     def test_url_is_none_without_base_url(
         self,
@@ -201,26 +250,23 @@ class TestKubernetesLoader:
 
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
-
-        assert document.url == "https://kubernetes.io/docs/concepts/architecture/"
+        assert self.architecture(documents).url == "https://kubernetes.io/docs/concepts/architecture/"
 
     def test_index_url_drops_index_segment(
         self,
         corpus_root: Path,
     ) -> None:
         (corpus_root / "concepts" / "overview").mkdir()
-
         (corpus_root / "concepts" / "overview" / "_index.md").write_text(
-            "# Overview",
+            "---\ntitle: Overview\n---\n\nSection landing page.",
             encoding="utf-8",
         )
 
-        loader = make_loader(corpus_root, base_url="https://kubernetes.io")
+        loader = make_loader(corpus_root, scope=("concepts",), base_url="https://kubernetes.io")
 
         documents, _ = loader.load_corpus()
 
-        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/overview/_index.md")
+        document = next(doc for doc in documents if doc.id == "concepts/overview/_index")
 
         assert document.url == "https://kubernetes.io/docs/concepts/overview/"
 
@@ -232,7 +278,6 @@ class TestKubernetesLoader:
         second_documents, _ = loader.load_corpus()
 
         first_ids = {document.metadata["path"]: document.id for document in first_documents}
-
         second_ids = {document.metadata["path"]: document.id for document in second_documents}
 
         assert first_ids == second_ids
@@ -283,7 +328,7 @@ class TestKubernetesLoader:
         corpus_root: Path,
     ) -> None:
         (corpus_root / "concepts" / "UPPER.MD").write_text(
-            "# Uppercase extension",
+            "Uppercase extension body.",
             encoding="utf-8",
         )
 
@@ -306,9 +351,25 @@ class TestKubernetesLoader:
 
         assert len(documents) == 2
         assert len(issues) == 1
-
+        assert issues[0].kind == "empty_document"
         assert issues[0].source.endswith("empty.md")
-        assert "empty" in issues[0].message.lower()
+
+    def test_front_matter_only_index_reports_issue(
+        self,
+        loader: KubernetesLoader,
+        corpus_root: Path,
+    ) -> None:
+        # A section _index.md with only front matter is common and recoverable.
+        (corpus_root / "concepts" / "section").mkdir()
+        (corpus_root / "concepts" / "section" / "_index.md").write_text(
+            "---\ntitle: Section\n---\n",
+            encoding="utf-8",
+        )
+
+        documents, issues = loader.load_corpus()
+
+        assert len(documents) == 2
+        assert any(issue.kind == "empty_document" and issue.source.endswith("_index.md") for issue in issues)
 
     def test_invalid_utf8_produces_issue(
         self,
@@ -323,7 +384,7 @@ class TestKubernetesLoader:
 
         assert len(documents) == 2
         assert len(issues) == 1
-
+        assert issues[0].kind == "unreadable"
         assert issues[0].source.endswith("invalid.md")
 
     def test_empty_scope_raises_error(
@@ -381,7 +442,7 @@ class TestKubernetesLoader:
         external = tmp_path / "external.md"
 
         external.write_text(
-            "# External document",
+            "External document body.",
             encoding="utf-8",
         )
 
@@ -395,4 +456,4 @@ class TestKubernetesLoader:
         documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
-        assert any("outside content root" in issue.message or "Symbolic links" in issue.message for issue in issues)
+        assert any(issue.kind in ("symlink", "outside_root") for issue in issues)

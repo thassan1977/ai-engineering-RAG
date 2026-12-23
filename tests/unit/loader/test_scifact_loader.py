@@ -527,7 +527,7 @@ class TestLoadJudgments:
     ) -> None:
         write_scifact(tmp_path, qrels)
 
-        with pytest.raises(ValueError, match=message) as error:
+        with pytest.raises(CorpusLoadError, match=message) as error:
             load_judgments(tmp_path)
 
         assert "train.tsv:" in str(error.value)

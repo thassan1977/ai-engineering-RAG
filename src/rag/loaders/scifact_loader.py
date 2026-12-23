@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal
 
 from rag.configs.config import ScifactSpec
 from rag.loaders.corpus_loader import (
@@ -21,7 +21,6 @@ QUERIES_FILE = "queries.jsonl"
 JUDGMENTS_DIR = "qrels"
 
 Split = Literal["train", "test"]
-T = TypeVar("T")
 
 
 def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
@@ -134,6 +133,7 @@ def load_jsonl[T](
                     issues.append(
                         LoadIssue(
                             source=str(path),
+                            kind="malformed_record",
                             message=str(exc),
                             line_number=line_number,
                         )
@@ -216,7 +216,7 @@ def parse_judgments(path: Path) -> dict[str, dict[str, int]]:
                     query_judgments[doc_id] = grade
 
                 except ValueError as exc:
-                    raise ValueError(f"Invalid judgment in {path}:{line_number}: {exc}") from exc
+                    raise CorpusLoadError(f"Invalid judgment in {path}:{line_number}: {exc}") from exc
 
     except (OSError, UnicodeError) as exc:
         raise CorpusLoadError(f"Failed reading judgments {path}: {exc}") from exc

@@ -13,17 +13,20 @@ class TestLoadIssue:
     def test_creates_issue(self) -> None:
         issue = LoadIssue(
             source="corpus.jsonl",
+            kind="malformed_record",
             message="Invalid JSON",
             line_number=5,
         )
 
         assert issue.source == "corpus.jsonl"
+        assert issue.kind == "malformed_record"
         assert issue.message == "Invalid JSON"
         assert issue.line_number == 5
 
     def test_line_number_is_optional(self) -> None:
         issue = LoadIssue(
             source="corpus.jsonl",
+            kind="unreadable",
             message="File unreadable",
         )
 
@@ -32,6 +35,7 @@ class TestLoadIssue:
     def test_issue_is_immutable(self) -> None:
         issue = LoadIssue(
             source="corpus.jsonl",
+            kind="malformed_record",
             message="Invalid JSON",
         )
 
