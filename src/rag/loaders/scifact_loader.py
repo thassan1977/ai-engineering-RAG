@@ -229,9 +229,7 @@ class SciFactLoader(CorpusLoader):
             actual = _sha256_file(file_path)
 
             if actual != expected:
-                raise CorpusLoadError(
-                    f"Checksum mismatch for {file_path}: expected {expected}, got {actual}"
-                )
+                raise CorpusLoadError(f"Checksum mismatch for {file_path}: expected {expected}, got {actual}")
 
     def load_corpus(self) -> tuple[list[Document], list[LoadIssue]]:
         return load_jsonl(self._spec.corpus_path, to_document)
