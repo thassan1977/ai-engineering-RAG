@@ -3,29 +3,42 @@
 Shared so that comment cleaning (phase 1.2) and chunking (phase 1.4, "never
 split inside a code block") agree on exactly what a code fence is.
 
-Fence rules (CommonMark-aligned):
-  - An opening fence is a run of >= 3 backticks or tildes, indented <= 3 spaces,
-    optionally followed by an info string.
+Fence rules (close to CommonMark, with one deliberate simplification):
+  - An opening fence is a run of >= 3 backticks or tildes at any indentation,
+    optionally followed by an info string. For backtick fences the info string
+    may not contain a backtick (so a one-liner like `````kubectl get`````
+    is not a fence).
   - A closing fence uses the same character, is at least as long as the opening
     run, and has nothing but whitespace after it.
+  - Indentation is NOT limited to 3 spaces. CommonMark measures that from the
+    enclosing list item, which needs list tracking we don't do; code fences
+    under numbered steps are common, so we accept any indentation and tolerate
+    the rare case of a literal fence shown inside an indented code block.
 """
 
 import re
 from collections.abc import Iterator
 
-_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 def _fence_open(line: str) -> tuple[str, int] | None:
     """Return (fence_char, run_length) if ``line`` opens a code fence."""
-    match = _FENCE_OPEN_RE.match(line)
+    match = _FENCE_OPEN_RE.match(line.rstrip("\r\n"))
 
     if match is None:
         return None
 
-    run = match.group(1)
-    return run[0], len(run)
+    run, info = match.group(1), match.group(2)
+    char = run[0]
+
+    # A backtick fence's opening line may not contain further backticks, so a
+    # one-line span like ``` ```x``` ``` is inline code, not a fence open.
+    if char == "`" and "`" in info:
+        return None
+
+    return char, len(run)
 
 
 def _fence_closes(line: str, fence: tuple[str, int]) -> bool:
@@ -34,9 +47,9 @@ def _fence_closes(line: str, fence: tuple[str, int]) -> bool:
     Same character, length >= the opening run, and only whitespace after it.
     """
     char, length = fence
-    closing = re.compile(rf"^ {{0,3}}{re.escape(char)}{{{length},}}[ \t]*$")
+    closing = re.compile(rf"^[ \t]*{re.escape(char)}{{{length},}}[ \t]*$")
 
-    return closing.match(line) is not None
+    return closing.match(line.rstrip("\r\n")) is not None
 
 
 def iter_code_fenced_lines(text: str) -> Iterator[tuple[str, bool]]:

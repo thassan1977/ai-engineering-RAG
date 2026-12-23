@@ -38,6 +38,24 @@ class TestStripHtmlComments:
 
         assert strip_html_comments_outside_code(text) == text
 
+    def test_indented_fence_is_recognised(self) -> None:
+        # A fenced block indented under a numbered step (4 spaces / a tab).
+        text = "1. Step\n\n    ```\n    <!-- keep -->\n    ```\n"
+
+        assert strip_html_comments_outside_code(text) == text
+
+    def test_tab_indented_fence_is_recognised(self) -> None:
+        text = "\t```\n\t<!-- keep -->\n\t```\n"
+
+        assert strip_html_comments_outside_code(text) == text
+
+    def test_one_line_backtick_span_is_not_a_fence(self) -> None:
+        # ```kubectl get``` is inline code on one line, so the comment after it
+        # is outside any code block and must be removed.
+        text = "```kubectl get```\n<!-- drop -->\n"
+
+        assert strip_html_comments_outside_code(text) == "```kubectl get```\n\n"
+
 
 class TestIterCodeFencedLines:
     def test_marks_code_and_prose(self) -> None:
@@ -68,3 +86,11 @@ class TestIterCodeFencedLines:
         flags = [in_code for _, in_code in iter_code_fenced_lines(text)]
 
         assert flags == [True, True, True]
+
+    def test_crlf_closing_fence_is_recognised(self) -> None:
+        # The shared helper must handle CRLF even though read_text normalises it.
+        text = "```\r\ncode\r\n```\r\nprose\r\n"
+
+        flags = [in_code for _, in_code in iter_code_fenced_lines(text)]
+
+        assert flags == [True, True, True, False]
