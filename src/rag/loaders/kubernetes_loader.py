@@ -115,9 +115,7 @@ class KubernetesLoader(CorpusLoader):
                 # A declared-but-unusable title is a data problem worth flagging,
                 # though the page is otherwise fine and still ingested.
                 declared_title = front_matter.get("title")
-                if declared_title is not None and not (
-                    isinstance(declared_title, str) and declared_title.strip()
-                ):
+                if declared_title is not None and not (isinstance(declared_title, str) and declared_title.strip()):
                     issues.append(
                         LoadIssue(
                             source=str(path),
