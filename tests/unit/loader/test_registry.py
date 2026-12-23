@@ -1,8 +1,5 @@
 from datetime import date
 from pathlib import Path
-from types import MappingProxyType
-
-import pytest
 
 from rag.configs.config import (
     FileRef,
@@ -12,13 +9,8 @@ from rag.configs.config import (
     ScifactQrels,
     ScifactSpec,
 )
-from rag.loaders.corpus_loader import CorpusLoader
 from rag.loaders.kubernetes_loader import KubernetesLoader
-from rag.loaders.loader_registry import (
-    CORPUS_LOADERS,
-    build_loader,
-    registered_corpora,
-)
+from rag.loaders.loader_registry import build_loader
 from rag.loaders.scifact_loader import SciFactLoader
 
 DUMMY_SHA = "0" * 64
@@ -54,12 +46,6 @@ def kubernetes_spec(root: Path) -> KubernetesSpec:
 
 
 class TestCorpusRegistry:
-    def test_registered_corpora(self) -> None:
-        assert registered_corpora() == (
-            "kubernetes",
-            "scifact",
-        )
-
     def test_builds_scifact_loader(self, tmp_path: Path) -> None:
         loader = build_loader(scifact_spec(tmp_path))
 
@@ -87,15 +73,3 @@ class TestCorpusRegistry:
 
         assert first is not second
         assert type(first) is type(second)
-
-    def test_registry_is_read_only(self) -> None:
-        assert isinstance(CORPUS_LOADERS, MappingProxyType)
-
-        with pytest.raises(TypeError):
-            CORPUS_LOADERS["new"] = SciFactLoader  # type: ignore[index]
-
-    def test_registry_contains_only_loader_classes(self) -> None:
-        assert all(
-            isinstance(loader_class, type) and issubclass(loader_class, CorpusLoader)
-            for loader_class in CORPUS_LOADERS.values()
-        )

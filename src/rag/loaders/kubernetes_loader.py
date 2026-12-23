@@ -50,14 +50,6 @@ class KubernetesLoader(CorpusLoader):
         documents: list[Document] = []
         issues: list[LoadIssue] = []
 
-        if not candidates:
-            issues.append(
-                LoadIssue(
-                    source=str(content_dir),
-                    message="No supported Markdown documents found",
-                )
-            )
-
         seen_ids: set[str] = set()
 
         for relative_path, path in candidates:
@@ -154,6 +146,8 @@ class KubernetesLoader(CorpusLoader):
             if not scope_dir.is_dir():
                 raise CorpusLoadError(f"Kubernetes scope not found: {scope_dir}")
 
+            found_in_scope = 0
+
             try:
                 for path in scope_dir.rglob("*"):
                     if not path.is_file() or path.suffix.lower() not in SUPPORTED_EXTENSIONS:
@@ -161,9 +155,14 @@ class KubernetesLoader(CorpusLoader):
 
                     relative_path = path.relative_to(content_dir).as_posix()
                     discovered[relative_path] = path
+                    found_in_scope += 1
 
             except OSError as exc:
                 raise CorpusLoadError(f"Failed discovering Kubernetes documents: {exc}") from exc
+
+            # A configured scope that yields no documents is also a config error.
+            if found_in_scope == 0:
+                raise CorpusLoadError(f"Kubernetes scope has no documents: {scope_dir}")
 
         return sorted(discovered.items())
 

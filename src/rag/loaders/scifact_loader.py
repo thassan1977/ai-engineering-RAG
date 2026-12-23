@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from rag.configs.config import ScifactSpec
 from rag.loaders.corpus_loader import (
@@ -20,7 +20,7 @@ CORPUS_FILE = "corpus.jsonl"
 QUERIES_FILE = "queries.jsonl"
 JUDGMENTS_DIR = "qrels"
 
-Split = str
+Split = Literal["train", "test"]
 T = TypeVar("T")
 
 
@@ -233,34 +233,6 @@ def _assert_no_issues(issues: list[LoadIssue]) -> None:
     raise CorpusLoadError(f"SciFact evaluation ingestion failed:\n{details}")
 
 
-def load_scifact(
-    root: Path,
-    split: str = "train",
-) -> EvaluationDataset:
-    """Load a validated SciFact evaluation dataset from a directory root.
-
-    Convenience for the standard on-disk layout; the manifest-driven path is
-    ``SciFactLoader(spec).load_evaluation_dataset(split)``.
-    """
-    documents, document_issues = load_documents(root)
-    queries, query_issues = load_queries(root)
-
-    _assert_no_issues(document_issues + query_issues)
-
-    judgments = load_judgments(root, split)
-
-    dataset = EvaluationDataset(
-        name="scifact",
-        documents=documents,
-        queries=queries,
-        judgments=judgments,
-    )
-
-    dataset.validate()
-
-    return dataset
-
-
 class SciFactLoader(CorpusLoader):
     """Load SciFact documents and evaluation data from a manifest spec."""
 
@@ -293,16 +265,18 @@ class SciFactLoader(CorpusLoader):
 
     def load_evaluation_dataset(
         self,
-        split: str = "train",
+        split: Split = "train",
     ) -> EvaluationDataset:
         """
         Load a complete evaluation dataset.
 
-        Evaluation datasets must not silently contain
-        partially loaded documents or queries.
+        File checksums are verified before ingestion, and evaluation datasets
+        must not silently contain partially loaded documents or queries.
         """
         if split not in {"train", "test"}:
             raise ValueError(f"Unsupported SciFact split: {split}")
+
+        self.verify_file_integrity()
 
         documents, document_issues = self.load_corpus()
         queries, query_issues = load_jsonl(self._spec.queries_path, to_query)

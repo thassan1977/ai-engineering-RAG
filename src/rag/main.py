@@ -1,10 +1,10 @@
 import argparse
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from rag.configs.config import ExperimentSettings, MetricName, load_manifest, load_settings
 from rag.loaders.loader_registry import build_loader
-from rag.loaders.scifact_loader import SciFactLoader
+from rag.loaders.scifact_loader import SciFactLoader, Split
 from rag.metric.metric import Metric
 from rag.metric.ndcg import NDCG
 from rag.metric.precision import Precision
@@ -77,7 +77,7 @@ def main() -> None:
     args = parser.parse_args()
 
     settings = load_settings(args.config)
-    split: str = args.split
+    split = cast(Split, args.split)
 
     spec = load_manifest(args.manifest).source
     loader = build_loader(spec)

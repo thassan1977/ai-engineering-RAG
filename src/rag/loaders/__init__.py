@@ -4,10 +4,7 @@ from rag.loaders.corpus_loader import (
     LoadIssue,
 )
 from rag.loaders.kubernetes_loader import KubernetesLoader
-from rag.loaders.loader_registry import (
-    build_loader,
-    registered_corpora,
-)
+from rag.loaders.loader_registry import build_loader
 from rag.loaders.scifact_loader import SciFactLoader
 
 __all__ = [
@@ -17,5 +14,4 @@ __all__ = [
     "SciFactLoader",
     "KubernetesLoader",
     "build_loader",
-    "registered_corpora",
 ]

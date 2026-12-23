@@ -326,7 +326,7 @@ class TestKubernetesLoader:
 
         assert issues[0].source.endswith("invalid.md")
 
-    def test_empty_scope_returns_issue(
+    def test_empty_scope_raises_error(
         self,
         tmp_path: Path,
     ) -> None:
@@ -336,11 +336,8 @@ class TestKubernetesLoader:
 
         loader = make_loader(root, scope=("concepts",))
 
-        documents, issues = loader.load_corpus()
-
-        assert documents == []
-        assert len(issues) == 1
-        assert "No supported Markdown" in issues[0].message
+        with pytest.raises(CorpusLoadError, match="no documents"):
+            loader.load_corpus()
 
     def test_missing_content_root_raises_error(
         self,

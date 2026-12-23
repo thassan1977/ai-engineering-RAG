@@ -1,10 +1,10 @@
 import os
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -35,7 +35,11 @@ class StrictModel(BaseModel):
 
 
 class _SourceBase(StrictModel):
-    """Provenance fields shared by every corpus kind."""
+    """Provenance fields shared by every corpus kind.
+
+    ``local_path`` is resolved relative to the current working directory, so
+    runs must be launched from the repository root (or the path made absolute).
+    """
 
     repository: HttpUrl
     commit_date: date
@@ -98,6 +102,29 @@ class KubernetesSpec(_SourceBase):
     roots: KubernetesRoots
     scope: list[str] = Field(min_length=1)
     base_url: HttpUrl | None = None
+
+    @field_validator("scope")
+    @classmethod
+    def _check_scope(cls, value: list[str]) -> list[str]:
+        """Scope entries must be relative subtrees of the content root.
+
+        An empty entry would walk the entire content root (defeating scoping),
+        and ``..`` / absolute entries would escape it and poison relative paths,
+        IDs and URLs.
+        """
+        for entry in value:
+            if not entry.strip():
+                raise ValueError("scope entry must not be empty")
+
+            relative = PurePosixPath(entry)
+
+            if relative.is_absolute():
+                raise ValueError(f"scope entry must be relative: {entry!r}")
+
+            if ".." in relative.parts:
+                raise ValueError(f"scope entry must not contain '..': {entry!r}")
+
+        return value
 
     @property
     def content_dir(self) -> Path:

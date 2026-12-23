@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -19,7 +20,6 @@ from rag.loaders.scifact_loader import (
     load_jsonl,
     load_judgments,
     load_queries,
-    load_scifact,
     to_document,
     to_query,
 )
@@ -29,19 +29,30 @@ from rag.model.query import Query
 DUMMY_SHA = "0" * 64
 
 
-def scifact_spec(root: Path) -> ScifactSpec:
-    """A ScifactSpec pointing at the standard on-disk layout under ``root``."""
+def scifact_spec(root: Path, *, verified: bool = False) -> ScifactSpec:
+    """A ScifactSpec pointing at the standard on-disk layout under ``root``.
+
+    With ``verified=True`` the declared checksums are computed from the files
+    actually on disk (so ``verify_file_integrity`` passes); otherwise dummy
+    hashes are used for tests that never verify.
+    """
+
+    def digest(relative: str) -> str:
+        if not verified:
+            return DUMMY_SHA
+        return hashlib.sha256((root / relative).read_bytes()).hexdigest()
+
     return ScifactSpec(
         corpus="scifact",
         repository="https://example.com/scifact.zip",
         commit_date=date(2026, 1, 1),
         local_path=root,
         files=ScifactFiles(
-            corpus=FileRef(path="corpus.jsonl", sha256=DUMMY_SHA),
-            queries=FileRef(path="queries.jsonl", sha256=DUMMY_SHA),
+            corpus=FileRef(path="corpus.jsonl", sha256=digest("corpus.jsonl")),
+            queries=FileRef(path="queries.jsonl", sha256=digest("queries.jsonl")),
             qrels=ScifactQrels(
-                train=FileRef(path="qrels/train.tsv", sha256=DUMMY_SHA),
-                test=FileRef(path="qrels/test.tsv", sha256=DUMMY_SHA),
+                train=FileRef(path="qrels/train.tsv", sha256=digest("qrels/train.tsv")),
+                test=FileRef(path="qrels/test.tsv", sha256=digest("qrels/test.tsv")),
             ),
         ),
     )
@@ -98,6 +109,17 @@ def write_scifact(
         encoding="utf-8",
     )
 
+    return root
+
+
+def write_full_scifact(
+    root: Path,
+    train: str = "q1\td1\t1\n",
+    test: str = "q1\td1\t1\n",
+) -> Path:
+    """Write both qrels splits so manifest-wide checksum verification passes."""
+    write_scifact(root, train, split="train")
+    write_scifact(root, test, split="test")
     return root
 
 
@@ -399,7 +421,7 @@ class TestSciFactLoader:
 
     @needs_real_scifact
     def test_load_real_dataset(self) -> None:
-        dataset = load_scifact(REAL_SCIFACT, "test")
+        dataset = SciFactLoader(scifact_spec(REAL_SCIFACT, verified=True)).load_evaluation_dataset("test")
 
         assert len(dataset.documents) == 5183
         assert len(dataset.judgments) == 300
@@ -527,17 +549,17 @@ class TestLoadJudgments:
             load_judgments(tmp_path, "validation")
 
 
-class TestLoadScifact:
+class TestLoadEvaluationDataset:
     def test_builds_validated_dataset(
         self,
         tmp_path: Path,
     ) -> None:
-        write_scifact(
+        write_full_scifact(
             tmp_path,
-            "query-id\tcorpus-id\tscore\nq1\td1\t1\n",
+            train="query-id\tcorpus-id\tscore\nq1\td1\t1\n",
         )
 
-        dataset = load_scifact(tmp_path)
+        dataset = SciFactLoader(scifact_spec(tmp_path, verified=True)).load_evaluation_dataset("train")
 
         assert dataset.name == "scifact"
         assert [d.id for d in dataset.documents] == ["d1", "d2"]
@@ -546,72 +568,105 @@ class TestLoadScifact:
         assert dataset.judgments == {"q1": {"d1": 1}}
         assert [q.id for q in dataset.judged_queries] == ["q1"]
 
-    def test_loader_builds_evaluation_dataset(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        write_scifact(
-            tmp_path,
-            "q1\td1\t1\n",
-        )
-
-        dataset = SciFactLoader(scifact_spec(tmp_path)).load_evaluation_dataset()
-
-        assert dataset.name == "scifact"
-        assert len(dataset.documents) == 2
-
     def test_judgment_for_unknown_document_is_rejected(
         self,
         tmp_path: Path,
     ) -> None:
-        write_scifact(
+        write_full_scifact(
             tmp_path,
-            "q1\tmissing\t1\n",
+            train="q1\tmissing\t1\n",
         )
 
         with pytest.raises(ValueError, match="unknown documents"):
-            load_scifact(tmp_path)
+            SciFactLoader(scifact_spec(tmp_path, verified=True)).load_evaluation_dataset("train")
 
     def test_document_issues_reject_evaluation_dataset(
         self,
         tmp_path: Path,
     ) -> None:
-        write_scifact(tmp_path, "q1\td1\t1\n")
+        write_full_scifact(tmp_path)
 
         with (tmp_path / "corpus.jsonl").open("a", encoding="utf-8") as file:
             file.write('{"_id": "invalid"}\n')
 
         with pytest.raises(CorpusLoadError, match="ingestion failed"):
-            load_scifact(tmp_path)
+            SciFactLoader(scifact_spec(tmp_path, verified=True)).load_evaluation_dataset()
 
     def test_query_issues_reject_evaluation_dataset(
         self,
         tmp_path: Path,
     ) -> None:
-        write_scifact(tmp_path, "q1\td1\t1\n")
+        write_full_scifact(tmp_path)
 
         with (tmp_path / "queries.jsonl").open("a", encoding="utf-8") as file:
             file.write('{"_id": "invalid"}\n')
 
         with pytest.raises(CorpusLoadError, match="ingestion failed"):
-            load_scifact(tmp_path)
+            SciFactLoader(scifact_spec(tmp_path, verified=True)).load_evaluation_dataset()
 
     def test_requested_split_is_used(
         self,
         tmp_path: Path,
     ) -> None:
-        write_scifact(
+        write_full_scifact(
             tmp_path,
-            "q1\td1\t1\n",
-            split="train",
+            train="q1\td1\t1\n",
+            test="q2\td2\t2\n",
         )
 
-        write_scifact(
-            tmp_path,
-            "q2\td2\t2\n",
-            split="test",
-        )
-
-        dataset = load_scifact(tmp_path, "test")
+        dataset = SciFactLoader(scifact_spec(tmp_path, verified=True)).load_evaluation_dataset("test")
 
         assert dataset.judgments == {"q2": {"d2": 2}}
+
+    def test_invalid_split_raises_error(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        with pytest.raises(ValueError, match="Unsupported"):
+            SciFactLoader(scifact_spec(tmp_path)).load_evaluation_dataset("validation")  # type: ignore[arg-type]
+
+
+class TestFileIntegrity:
+    def test_matching_checksums_pass(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_full_scifact(tmp_path)
+
+        # Must not raise.
+        SciFactLoader(scifact_spec(tmp_path, verified=True)).verify_file_integrity()
+
+    def test_mismatched_checksum_raises(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_full_scifact(tmp_path)
+
+        spec = scifact_spec(tmp_path, verified=True)
+
+        # Corrupt a file after its checksum was recorded.
+        (tmp_path / "corpus.jsonl").write_text("tampered", encoding="utf-8")
+
+        with pytest.raises(CorpusLoadError, match="Checksum mismatch"):
+            SciFactLoader(spec).verify_file_integrity()
+
+    def test_missing_file_raises(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        with pytest.raises(CorpusLoadError, match="Missing corpus file"):
+            SciFactLoader(scifact_spec(tmp_path)).verify_file_integrity()
+
+    def test_load_evaluation_dataset_verifies_integrity(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        write_full_scifact(tmp_path)
+
+        spec = scifact_spec(tmp_path, verified=True)
+
+        # Tamper after hashing: the load path must reject it before ingestion.
+        (tmp_path / "qrels" / "test.tsv").write_text("q9\td9\t1\n", encoding="utf-8")
+
+        with pytest.raises(CorpusLoadError, match="Checksum mismatch"):
+            SciFactLoader(spec).load_evaluation_dataset("train")
