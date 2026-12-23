@@ -5,13 +5,14 @@ from typing import Literal
 from rag.model.document import Document
 
 IssueKind = Literal[
-    "malformed_record",   # a structured record failed to parse/validate
-    "empty_document",     # no content after cleaning (e.g. front-matter-only page)
-    "duplicate_id",       # two sources resolved to the same document ID
-    "symlink",            # symlinks are not followed
-    "outside_root",       # a path resolved outside the corpus root
-    "unreadable",         # an OS/decoding error while reading a file
-    "unknown_shortcode",  # an unrecognised shortcode (reserved for shortcode handling)
+    "malformed_record",      # a structured record failed to parse/validate
+    "invalid_front_matter",  # front matter was unparseable, not a mapping, or had a bad field
+    "empty_document",        # no content after cleaning (e.g. front-matter-only page)
+    "duplicate_id",          # two sources resolved to the same document ID
+    "symlink",               # symlinks are not followed
+    "outside_root",          # a path resolved outside the corpus root
+    "unreadable",            # an OS/decoding error while reading a file
+    "unknown_shortcode",     # an unrecognised shortcode (reserved for shortcode handling)
 ]
 
 

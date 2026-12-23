@@ -490,6 +490,107 @@ class TestKubernetesLoader:
         with pytest.raises(CorpusLoadError):
             loader.load_corpus()
 
+    def test_invalid_yaml_front_matter_is_reported_and_skipped(
+        self,
+        loader: KubernetesLoader,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "broken.md").write_text(
+            "---\ntitle: [unterminated\n---\n\nBody text.",
+            encoding="utf-8",
+        )
+
+        documents, issues = loader.load_corpus()
+
+        assert len(documents) == 2
+        assert any(issue.kind == "invalid_front_matter" and issue.source.endswith("broken.md") for issue in issues)
+
+    def test_unterminated_front_matter_is_reported_and_skipped(
+        self,
+        loader: KubernetesLoader,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "open.md").write_text(
+            "---\ntitle: No Close\n\nBody with no closing delimiter.",
+            encoding="utf-8",
+        )
+
+        documents, issues = loader.load_corpus()
+
+        assert len(documents) == 2
+        assert any(
+            issue.kind == "invalid_front_matter" and "unterminated" in issue.message for issue in issues
+        )
+
+    def test_non_mapping_front_matter_is_reported_and_skipped(
+        self,
+        loader: KubernetesLoader,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "list.md").write_text(
+            "---\n- a\n- b\n---\n\nBody text.",
+            encoding="utf-8",
+        )
+
+        documents, issues = loader.load_corpus()
+
+        assert len(documents) == 2
+        assert any(
+            issue.kind == "invalid_front_matter" and "mapping" in issue.message for issue in issues
+        )
+
+    def test_numeric_title_is_reported_but_page_ingested(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "numeric.md").write_text(
+            "---\ntitle: 42\n---\n\nBody text.",
+            encoding="utf-8",
+        )
+
+        documents, issues = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/numeric.md")
+
+        # Page is ingested with the filename fallback, and the problem is flagged.
+        assert document.title == "numeric"
+        assert any(
+            issue.kind == "invalid_front_matter" and issue.source.endswith("numeric.md") for issue in issues
+        )
+
+    def test_missing_title_is_not_an_issue(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "untitled.md").write_text(
+            "---\ncontent_type: concept\n---\n\nBody text.",
+            encoding="utf-8",
+        )
+
+        documents, issues = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/untitled.md")
+
+        assert document.title == "untitled"
+        assert not any(issue.kind == "invalid_front_matter" for issue in issues)
+
+    def test_byte_order_mark_does_not_hide_front_matter(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "bom.md").write_text(
+            "---\ntitle: BOM Title\n---\n\nBody text.",
+            encoding="utf-8-sig",
+        )
+
+        documents, issues = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/bom.md")
+
+        assert document.title == "BOM Title"
+        assert document.content == "Body text."
+        assert not any(issue.kind == "invalid_front_matter" for issue in issues)
+
     def test_rejects_symlink_file(
         self,
         loader: KubernetesLoader,

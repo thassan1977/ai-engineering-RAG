@@ -1,5 +1,4 @@
 import datetime
-import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +11,7 @@ from rag.loaders.corpus_loader import (
     LoadIssue,
 )
 from rag.model.document import Document, compute_content_hash
+from rag.utils.markdown import strip_html_comments_outside_code
 
 SUPPORTED_EXTENSIONS = (".markdown", ".md")
 
@@ -82,9 +82,23 @@ class KubernetesLoader(CorpusLoader):
                     )
                     continue
 
-                raw = path.read_text(encoding="utf-8")
-                front_matter, body = _split_front_matter(raw)
-                content = _clean_body(body).strip()
+                # utf-8-sig so a leading BOM doesn't hide the front matter.
+                raw = path.read_text(encoding="utf-8-sig")
+                front_matter, body, fm_error = _split_front_matter(raw)
+
+                # Broken front matter (unparseable / not a mapping / unterminated)
+                # means we cannot trust the page: record it and skip.
+                if fm_error is not None:
+                    issues.append(
+                        LoadIssue(
+                            source=str(path),
+                            kind="invalid_front_matter",
+                            message=fm_error,
+                        )
+                    )
+                    continue
+
+                content = strip_html_comments_outside_code(body).strip()
 
                 # A front-matter-only page (e.g. a section _index.md) is common
                 # and recoverable, not a hard failure.
@@ -97,6 +111,20 @@ class KubernetesLoader(CorpusLoader):
                         )
                     )
                     continue
+
+                # A declared-but-unusable title is a data problem worth flagging,
+                # though the page is otherwise fine and still ingested.
+                declared_title = front_matter.get("title")
+                if declared_title is not None and not (
+                    isinstance(declared_title, str) and declared_title.strip()
+                ):
+                    issues.append(
+                        LoadIssue(
+                            source=str(path),
+                            kind="invalid_front_matter",
+                            message=f"title must be a non-empty string, got {type(declared_title).__name__}",
+                        )
+                    )
 
                 # Readable, extension-independent ID. ``_index`` is kept so a
                 # section page is distinct from a same-named leaf page.
@@ -246,58 +274,18 @@ def _strip_extension(relative_path: str) -> str:
     return relative_path
 
 
-_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-_FENCE_RE = re.compile(r"^\s*(```|~~~)")
-
-
-def _clean_body(body: str) -> str:
-    """Remove HTML comments outside fenced code blocks.
-
-    Kubernetes pages use ``<!-- ... -->`` markers heavily; left in, a page with
-    only markers looks non-empty. Comments inside code fences are preserved,
-    since there they are literal sample content.
-    """
-    out: list[str] = []
-    non_code: list[str] = []
-    in_fence = False
-    fence_marker = ""
-
-    def flush_non_code() -> None:
-        if non_code:
-            out.append(_HTML_COMMENT_RE.sub("", "".join(non_code)))
-            non_code.clear()
-
-    for line in body.splitlines(keepends=True):
-        match = _FENCE_RE.match(line)
-
-        if not in_fence and match:
-            flush_non_code()
-            in_fence = True
-            fence_marker = match.group(1)
-            out.append(line)
-        elif in_fence and match and match.group(1) == fence_marker:
-            in_fence = False
-            out.append(line)
-        elif in_fence:
-            out.append(line)
-        else:
-            non_code.append(line)
-
-    flush_non_code()
-
-    return "".join(out)
-
-
-def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
+def _split_front_matter(text: str) -> tuple[dict[str, Any], str, str | None]:
     """Split a Hugo-style YAML front matter block from the body.
 
-    Returns ``(front_matter, body)``. When there is no well-formed ``---``
-    delimited block, the front matter is empty and the body is the whole text.
+    Returns ``(front_matter, body, error)``. ``error`` is ``None`` when the page
+    is well-formed (including when there is simply no front matter); otherwise it
+    describes why the front matter is broken, so the caller can distinguish
+    "no front matter" from "broken front matter" and report it.
     """
     lines = text.splitlines(keepends=True)
 
     if not lines or lines[0].strip() != "---":
-        return {}, text
+        return {}, text, None
 
     for index in range(1, len(lines)):
         if lines[index].strip() in ("---", "..."):
@@ -306,12 +294,17 @@ def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:
 
             try:
                 parsed = yaml.safe_load(block)
-            except yaml.YAMLError:
-                return {}, text
+            except yaml.YAMLError as exc:
+                detail = str(exc).replace("\n", " ")
+                return {}, body, f"invalid YAML front matter: {detail}"
 
-            front_matter = parsed if isinstance(parsed, dict) else {}
+            if parsed is None:
+                # Empty front matter block is well-formed.
+                return {}, body, None
 
-            return front_matter, body
+            if not isinstance(parsed, dict):
+                return {}, body, f"front matter must be a mapping, got {type(parsed).__name__}"
 
-    # Unterminated front matter: treat the whole file as body.
-    return {}, text
+            return parsed, body, None
+
+    return {}, text, "unterminated front matter (missing closing '---')"
