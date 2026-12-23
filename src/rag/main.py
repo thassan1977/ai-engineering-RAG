@@ -1,9 +1,10 @@
 import argparse
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from rag.configs.config import ExperimentSettings, MetricName, load_settings
-from rag.loaders.scifact_loader import Split, load_scifact
+from rag.configs.config import ExperimentSettings, MetricName, load_manifest, load_settings
+from rag.loaders.loader_registry import build_loader
+from rag.loaders.scifact_loader import SciFactLoader, Split
 from rag.metric.metric import Metric
 from rag.metric.ndcg import NDCG
 from rag.metric.precision import Precision
@@ -69,15 +70,25 @@ def evaluate(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run a retrieval experiment on SciFact.")
+    parser = argparse.ArgumentParser(description="Run a retrieval experiment on a corpus.")
     parser.add_argument("--config", type=Path, default=Path("configs/default.yaml"))
-    parser.add_argument("--data", type=Path, default=Path("data/scifact"))
+    parser.add_argument("--manifest", type=Path, default=Path("manifests/scifact.yaml"))
     parser.add_argument("--split", choices=["train", "test"], default="train")
     args = parser.parse_args()
 
     settings = load_settings(args.config)
-    split: Split = args.split
-    dataset = load_scifact(args.data, split)
+    split = cast(Split, args.split)
+
+    spec = load_manifest(args.manifest).source
+    loader = build_loader(spec)
+
+    if not isinstance(loader, SciFactLoader):
+        raise SystemExit(
+            f"Corpus '{spec.corpus}' has no relevance judgments; "
+            f"evaluation requires an evaluation dataset (e.g. scifact)."
+        )
+
+    dataset = loader.load_evaluation_dataset(split)
 
     print(f"Experiment: {settings.name} ({settings.ranker})")
     print(f"Settings: {settings.model_dump_json()}")

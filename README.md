@@ -210,3 +210,13 @@ The same design applies to support assistants, tax systems, education platforms,
 ## Author
 
 Built as part of my transition from senior backend and software architecture work into production AI engineering, with a focus on retrieval systems, evaluation, reliability, and explainable decision-making.
+
+
+## Corpus stats
+### Kubernetes docs
+find data/kubernetes-website/content/en/docs/concepts -name "*.md" | wc -l -> 189
+find data/kubernetes-website/content/en/docs -name "*.md" | wc -l -> 1738
+
+### SciFact docs
+- Total documents: 5183
+- Total queries: 1109
