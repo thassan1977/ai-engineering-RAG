@@ -1,9 +1,11 @@
 source:
+  corpus: kubernetes
   repository: https://github.com/kubernetes/website
   commit: fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986
   commit_date: "2026-12-15"
 
   local_path: data/kubernetes-website
+  base_url: https://kubernetes.io
 
   roots:
     content: content/en/docs

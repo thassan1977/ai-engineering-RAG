@@ -2,6 +2,7 @@ import datetime
 import hashlib
 from pathlib import Path
 
+from rag.configs.config import KubernetesSpec
 from rag.loaders.corpus_loader import (
     CorpusLoader,
     CorpusLoadError,
@@ -13,55 +14,62 @@ SUPPORTED_EXTENSIONS = {".md", ".markdown"}
 
 
 class KubernetesLoader(CorpusLoader):
-    """Ingest Kubernetes documentation into RAG documents."""
+    """Ingest Kubernetes documentation into RAG documents.
+
+    The content root is the base for relative-path / URL computation, while
+    ``scope`` selects which subtrees are actually walked. The two are distinct:
+    walking ``content_dir / scope`` keeps ingestion to the configured sections,
+    and computing paths relative to ``content_dir`` preserves the scope prefix
+    (e.g. ``concepts/...``) needed for stable IDs and URLs.
+    """
+
+    def __init__(self, spec: KubernetesSpec) -> None:
+        self._spec = spec
 
     @property
     def name(self) -> str:
         return "kubernetes"
 
-    def load_corpus(
-        self,
-        root: Path,
-    ) -> tuple[list[Document], list[LoadIssue]]:
+    @property
+    def spec(self) -> KubernetesSpec:
+        return self._spec
 
-        if not root.exists():
-            raise CorpusLoadError(f"Kubernetes corpus does not exist: {root}")
+    def load_corpus(self) -> tuple[list[Document], list[LoadIssue]]:
+        content_dir = self._spec.content_dir
 
-        if not root.is_dir():
-            raise CorpusLoadError(f"Kubernetes corpus root is not a directory: {root}")
+        if not content_dir.exists():
+            raise CorpusLoadError(f"Kubernetes content root does not exist: {content_dir}")
+
+        if not content_dir.is_dir():
+            raise CorpusLoadError(f"Kubernetes content root is not a directory: {content_dir}")
+
+        resolved_content = content_dir.resolve(strict=True)
+
+        candidates = self._discover(content_dir)
 
         documents: list[Document] = []
         issues: list[LoadIssue] = []
 
-        try:
-            files = sorted(
-                path for path in root.rglob("*") if path.is_file() and path.suffix.lower() in SUPPORTED_EXTENSIONS
-            )
-
-        except OSError as exc:
-            raise CorpusLoadError(f"Failed discovering Kubernetes documents: {exc}") from exc
-
-        if not files:
+        if not candidates:
             issues.append(
                 LoadIssue(
-                    source=str(root),
+                    source=str(content_dir),
                     message="No supported Markdown documents found",
                 )
             )
 
         seen_ids: set[str] = set()
 
-        for path in files:
+        for relative_path, path in candidates:
             try:
-                # Avoid ingesting files outside the corpus root
+                # Avoid ingesting files that resolve outside the content root
                 resolved_path = path.resolve(strict=True)
-                resolved_root = root.resolve(strict=True)
 
-                if not resolved_path.is_relative_to(resolved_root):
+                if not resolved_path.is_relative_to(resolved_content):
                     issues.append(
                         LoadIssue(
                             source=str(path),
-                            message="File resolves outside corpus root",
+                            message="File resolves outside content root",
                         )
                     )
                     continue
@@ -86,8 +94,6 @@ class KubernetesLoader(CorpusLoader):
                     )
                     continue
 
-                relative_path = path.relative_to(root).as_posix()
-
                 document_id = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()
 
                 if document_id in seen_ids:
@@ -110,7 +116,7 @@ class KubernetesLoader(CorpusLoader):
                     id=document_id,
                     source=self.name,
                     title=title,
-                    url=None,
+                    url=self._build_url(relative_path),
                     metadata={
                         "path": relative_path,
                         "format": "markdown",
@@ -131,6 +137,64 @@ class KubernetesLoader(CorpusLoader):
                 )
 
         return documents, issues
+
+    def _discover(self, content_dir: Path) -> list[tuple[str, Path]]:
+        """Collect (relative_path, path) pairs across every configured scope.
+
+        Relative paths are anchored at ``content_dir`` (not the scope dir) so the
+        scope prefix is preserved. Results are de-duplicated and globally sorted
+        for deterministic ingestion order.
+        """
+        discovered: dict[str, Path] = {}
+
+        for scope in self._spec.scope:
+            scope_dir = content_dir / scope
+
+            # A configured scope that does not exist is a manifest/config error.
+            if not scope_dir.is_dir():
+                raise CorpusLoadError(f"Kubernetes scope not found: {scope_dir}")
+
+            try:
+                for path in scope_dir.rglob("*"):
+                    if not path.is_file() or path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                        continue
+
+                    relative_path = path.relative_to(content_dir).as_posix()
+                    discovered[relative_path] = path
+
+            except OSError as exc:
+                raise CorpusLoadError(f"Failed discovering Kubernetes documents: {exc}") from exc
+
+        return sorted(discovered.items())
+
+    def _build_url(self, relative_path: str) -> str | None:
+        """Map a content-relative markdown path to its published site URL.
+
+        Hugo rules: drop the extension, drop a trailing ``_index`` segment,
+        lowercase, and publish under ``/docs/``. Returns ``None`` when the
+        manifest declares no ``base_url``.
+        """
+        if self._spec.base_url is None:
+            return None
+
+        slug = relative_path
+
+        for extension in (".markdown", ".md"):
+            if slug.endswith(extension):
+                slug = slug[: -len(extension)]
+                break
+
+        if slug == "_index":
+            slug = ""
+        elif slug.endswith("/_index"):
+            slug = slug[: -len("/_index")]
+
+        slug = slug.strip("/").lower()
+
+        base = str(self._spec.base_url).rstrip("/")
+        path_part = f"docs/{slug}".rstrip("/")
+
+        return f"{base}/{path_part}/"
 
     @staticmethod
     def _extract_title(

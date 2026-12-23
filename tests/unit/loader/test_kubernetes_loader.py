@@ -1,17 +1,38 @@
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from rag.configs.config import KubernetesRoots, KubernetesSpec
 from rag.loaders.corpus_loader import CorpusLoadError
 from rag.loaders.kubernetes_loader import KubernetesLoader
 from rag.model.document import Document, compute_content_hash
 
 
-class TestKubernetesLoader:
-    @pytest.fixture
-    def loader(self) -> KubernetesLoader:
-        return KubernetesLoader()
+def make_loader(
+    root: Path,
+    scope: tuple[str, ...] = ("concepts", "tasks"),
+    base_url: str | None = None,
+) -> KubernetesLoader:
+    """Build a loader whose content root is ``root`` with the given scopes.
 
+    ``content`` is ``.`` so relative paths are anchored at ``root`` and keep
+    their scope prefix (e.g. ``concepts/...``), mirroring the real manifest.
+    """
+    spec = KubernetesSpec(
+        corpus="kubernetes",
+        repository="https://github.com/kubernetes/website",
+        commit="deadbeef",
+        commit_date=date(2026, 1, 1),
+        local_path=root,
+        roots=KubernetesRoots(content=".", examples=".", includes="."),
+        scope=list(scope),
+        base_url=base_url,
+    )
+    return KubernetesLoader(spec)
+
+
+class TestKubernetesLoader:
     @pytest.fixture
     def corpus_root(self, tmp_path: Path) -> Path:
         root = tmp_path / "kubernetes"
@@ -31,6 +52,10 @@ class TestKubernetesLoader:
 
         return root
 
+    @pytest.fixture
+    def loader(self, corpus_root: Path) -> KubernetesLoader:
+        return make_loader(corpus_root)
+
     def test_loader_name(
         self,
         loader: KubernetesLoader,
@@ -40,9 +65,8 @@ class TestKubernetesLoader:
     def test_loads_markdown_documents(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
         assert issues == []
@@ -63,26 +87,46 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 3
         assert issues == []
 
+    def test_scope_limits_ingestion(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        # Only the "concepts" scope is walked, so "tasks" is excluded.
+        loader = make_loader(corpus_root, scope=("concepts",))
+
+        documents, issues = loader.load_corpus()
+
+        assert [document.metadata["path"] for document in documents] == ["concepts/architecture.md"]
+        assert issues == []
+
+    def test_relative_path_keeps_scope_prefix(
+        self,
+        loader: KubernetesLoader,
+    ) -> None:
+        documents, _ = loader.load_corpus()
+
+        paths = {document.metadata["path"] for document in documents}
+
+        assert paths == {"concepts/architecture.md", "tasks/networking.md"}
+
     def test_document_source_is_kubernetes(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         assert all(document.source == "kubernetes" for document in documents)
 
     def test_document_title_is_extracted(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
@@ -100,7 +144,7 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         document = next(doc for doc in documents if doc.metadata["path"] == "concepts/no-heading.md")
 
@@ -109,11 +153,10 @@ class TestKubernetesLoader:
     def test_document_content_is_preserved(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
         expected = "# Kubernetes Architecture\n\nKubernetes is a container orchestration platform."
 
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
@@ -122,9 +165,8 @@ class TestKubernetesLoader:
     def test_document_content_hash_is_computed(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
@@ -133,9 +175,8 @@ class TestKubernetesLoader:
     def test_document_metadata_contains_relative_path(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
 
@@ -144,13 +185,51 @@ class TestKubernetesLoader:
             "format": "markdown",
         }
 
+    def test_url_is_none_without_base_url(
+        self,
+        loader: KubernetesLoader,
+    ) -> None:
+        documents, _ = loader.load_corpus()
+
+        assert all(document.url is None for document in documents)
+
+    def test_url_is_built_from_base_url(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        loader = make_loader(corpus_root, base_url="https://kubernetes.io")
+
+        documents, _ = loader.load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/architecture.md")
+
+        assert document.url == "https://kubernetes.io/docs/concepts/architecture/"
+
+    def test_index_url_drops_index_segment(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "overview").mkdir()
+
+        (corpus_root / "concepts" / "overview" / "_index.md").write_text(
+            "# Overview",
+            encoding="utf-8",
+        )
+
+        loader = make_loader(corpus_root, base_url="https://kubernetes.io")
+
+        documents, _ = loader.load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/overview/_index.md")
+
+        assert document.url == "https://kubernetes.io/docs/concepts/overview/"
+
     def test_document_ids_are_deterministic(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        first_documents, _ = loader.load_corpus(corpus_root)
-        second_documents, _ = loader.load_corpus(corpus_root)
+        first_documents, _ = loader.load_corpus()
+        second_documents, _ = loader.load_corpus()
 
         first_ids = {document.metadata["path"]: document.id for document in first_documents}
 
@@ -161,9 +240,8 @@ class TestKubernetesLoader:
     def test_document_ids_are_unique(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         ids = [document.id for document in documents]
 
@@ -172,9 +250,8 @@ class TestKubernetesLoader:
     def test_documents_are_loaded_in_deterministic_order(
         self,
         loader: KubernetesLoader,
-        corpus_root: Path,
     ) -> None:
-        documents, _ = loader.load_corpus(corpus_root)
+        documents, _ = loader.load_corpus()
 
         paths = [document.metadata["path"] for document in documents]
 
@@ -195,7 +272,7 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
         assert issues == []
@@ -210,7 +287,7 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 3
         assert issues == []
@@ -225,7 +302,7 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
         assert len(issues) == 1
@@ -242,45 +319,61 @@ class TestKubernetesLoader:
 
         path.write_bytes(b"\xff\xfe\xfa")
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
         assert len(issues) == 1
 
         assert issues[0].source.endswith("invalid.md")
 
-    def test_empty_corpus_returns_issue(
+    def test_empty_scope_returns_issue(
         self,
-        loader: KubernetesLoader,
         tmp_path: Path,
     ) -> None:
         root = tmp_path / "empty"
-        root.mkdir()
 
-        documents, issues = loader.load_corpus(root)
+        (root / "concepts").mkdir(parents=True)
+
+        loader = make_loader(root, scope=("concepts",))
+
+        documents, issues = loader.load_corpus()
 
         assert documents == []
         assert len(issues) == 1
         assert "No supported Markdown" in issues[0].message
 
-    def test_missing_root_raises_error(
+    def test_missing_content_root_raises_error(
         self,
-        loader: KubernetesLoader,
         tmp_path: Path,
     ) -> None:
-        with pytest.raises(CorpusLoadError):
-            loader.load_corpus(tmp_path / "missing")
+        loader = make_loader(tmp_path / "missing")
 
-    def test_root_file_raises_error(
+        with pytest.raises(CorpusLoadError):
+            loader.load_corpus()
+
+    def test_missing_scope_raises_error(
         self,
-        loader: KubernetesLoader,
+        tmp_path: Path,
+    ) -> None:
+        root = tmp_path / "corpus"
+        root.mkdir()
+
+        loader = make_loader(root, scope=("concepts",))
+
+        with pytest.raises(CorpusLoadError):
+            loader.load_corpus()
+
+    def test_content_root_file_raises_error(
+        self,
         tmp_path: Path,
     ) -> None:
         root = tmp_path / "not-a-directory"
         root.write_text("data", encoding="utf-8")
 
+        loader = make_loader(root)
+
         with pytest.raises(CorpusLoadError):
-            loader.load_corpus(root)
+            loader.load_corpus()
 
     def test_rejects_symlink_file(
         self,
@@ -302,7 +395,7 @@ class TestKubernetesLoader:
         except (OSError, NotImplementedError):
             pytest.skip("Symbolic links are not supported")
 
-        documents, issues = loader.load_corpus(corpus_root)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
-        assert any("outside corpus root" in issue.message or "Symbolic links" in issue.message for issue in issues)
+        assert any("outside content root" in issue.message or "Symbolic links" in issue.message for issue in issues)

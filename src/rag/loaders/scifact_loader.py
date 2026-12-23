@@ -1,10 +1,12 @@
 import csv
 import datetime
+import hashlib
 import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
+from rag.configs.config import ScifactSpec
 from rag.loaders.corpus_loader import (
     CorpusLoader,
     CorpusLoadError,
@@ -22,12 +24,14 @@ Split = str
 T = TypeVar("T")
 
 
-def _validate_root(root: Path) -> None:
-    if not root.exists():
-        raise CorpusLoadError(f"Corpus directory does not exist: {root}")
+def _sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
+    digest = hashlib.sha256()
 
-    if not root.is_dir():
-        raise CorpusLoadError(f"Corpus root is not a directory: {root}")
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(chunk_size), b""):
+            digest.update(chunk)
+
+    return digest.hexdigest()
 
 
 def _validate_json_object(
@@ -161,6 +165,11 @@ def load_judgments(
     if not path.is_file():
         raise CorpusLoadError(f"Judgments file not found: {path}")
 
+    return parse_judgments(path)
+
+
+def parse_judgments(path: Path) -> dict[str, dict[str, int]]:
+    """Parse a BEIR/TREC qrels TSV file at an explicit path."""
     judgments: dict[str, dict[str, int]] = {}
 
     try:
@@ -215,30 +224,75 @@ def load_judgments(
     return judgments
 
 
+def _assert_no_issues(issues: list[LoadIssue]) -> None:
+    if not issues:
+        return
+
+    details = "\n".join(f"{issue.source}:{issue.line_number}: {issue.message}" for issue in issues)
+
+    raise CorpusLoadError(f"SciFact evaluation ingestion failed:\n{details}")
+
+
 def load_scifact(
     root: Path,
     split: str = "train",
 ) -> EvaluationDataset:
-    return SciFactLoader().load_evaluation_dataset(root, split)
+    """Load a validated SciFact evaluation dataset from a directory root.
+
+    Convenience for the standard on-disk layout; the manifest-driven path is
+    ``SciFactLoader(spec).load_evaluation_dataset(split)``.
+    """
+    documents, document_issues = load_documents(root)
+    queries, query_issues = load_queries(root)
+
+    _assert_no_issues(document_issues + query_issues)
+
+    judgments = load_judgments(root, split)
+
+    dataset = EvaluationDataset(
+        name="scifact",
+        documents=documents,
+        queries=queries,
+        judgments=judgments,
+    )
+
+    dataset.validate()
+
+    return dataset
 
 
 class SciFactLoader(CorpusLoader):
+    """Load SciFact documents and evaluation data from a manifest spec."""
+
+    def __init__(self, spec: ScifactSpec) -> None:
+        self._spec = spec
+
     @property
     def name(self) -> str:
         return "scifact"
 
-    def load_corpus(
-        self,
-        root: Path,
-    ) -> tuple[list[Document], list[LoadIssue]]:
+    @property
+    def spec(self) -> ScifactSpec:
+        return self._spec
 
-        _validate_root(root)
+    def verify_file_integrity(self) -> None:
+        """Verify every manifest file against its declared sha256 checksum."""
+        for file_path, expected in self._spec.file_checksums().items():
+            if not file_path.is_file():
+                raise CorpusLoadError(f"Missing corpus file: {file_path}")
 
-        return load_documents(root)
+            actual = _sha256_file(file_path)
+
+            if actual != expected:
+                raise CorpusLoadError(
+                    f"Checksum mismatch for {file_path}: expected {expected}, got {actual}"
+                )
+
+    def load_corpus(self) -> tuple[list[Document], list[LoadIssue]]:
+        return load_jsonl(self._spec.corpus_path, to_document)
 
     def load_evaluation_dataset(
         self,
-        root: Path,
         split: str = "train",
     ) -> EvaluationDataset:
         """
@@ -247,18 +301,20 @@ class SciFactLoader(CorpusLoader):
         Evaluation datasets must not silently contain
         partially loaded documents or queries.
         """
-        documents, document_issues = self.load_corpus(root)
+        if split not in {"train", "test"}:
+            raise ValueError(f"Unsupported SciFact split: {split}")
 
-        queries, query_issues = load_queries(root)
+        documents, document_issues = self.load_corpus()
+        queries, query_issues = load_jsonl(self._spec.queries_path, to_query)
 
-        issues = document_issues + query_issues
+        _assert_no_issues(document_issues + query_issues)
 
-        if issues:
-            details = "\n".join(f"{issue.source}:{issue.line_number}: {issue.message}" for issue in issues)
+        qrels_path = self._spec.qrels_path(split)
 
-            raise CorpusLoadError(f"SciFact evaluation ingestion failed:\n{details}")
+        if not qrels_path.is_file():
+            raise CorpusLoadError(f"Judgments file not found: {qrels_path}")
 
-        judgments = load_judgments(root, split)
+        judgments = parse_judgments(qrels_path)
 
         dataset = EvaluationDataset(
             name=self.name,
@@ -270,130 +326,3 @@ class SciFactLoader(CorpusLoader):
         dataset.validate()
 
         return dataset
-
-
-# import csv
-# import datetime
-# import json
-# from collections.abc import Callable
-# from pathlib import Path
-# from typing import Any, Literal
-
-# from rag.model.document import Document, compute_content_hash
-# from rag.model.evaluation_dataset import EvaluationDataset
-# from rag.model.query import Query
-
-# CORPUS_FILE = "corpus.jsonl"
-# QUERIES_FILE = "queries.jsonl"
-# JUDGMENTS_DIR = "qrels"
-
-# Split = Literal["train", "test"]
-
-
-# def to_query(data: dict[str, Any]) -> Query:
-#     return Query(
-#         id=data["_id"],
-#         text=data["text"],
-#     )
-
-
-# def to_document(data: dict[str, Any]) -> Document:
-#     content = data["text"]
-#     return Document(
-#         id=data["_id"],
-#         source="scifact",
-#         title=data["title"],
-#         url=None,
-#         metadata={},
-#         content_hash=compute_content_hash(content),
-#         ingested_at=datetime.datetime.now(datetime.UTC),
-#         content=content,
-#     )
-
-
-# def load_jsonl[T](path: Path, factory: Callable[[dict[str, Any]], T]) -> list[T]:
-#     records: list[T] = []
-
-#     with path.open("r", encoding="utf-8") as file:
-#         for line_number, line in enumerate(file, start=1):
-#             if not line.strip():
-#                 continue
-
-#             try:
-#                 data = json.loads(line)
-#                 record = factory(data)
-#                 records.append(record)
-#             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-#                 raise ValueError(f"Failed to parse {path}:{line_number}: {exc}") from exc
-
-#     return records
-
-
-# def load_documents(root: Path) -> list[Document]:
-#     return load_jsonl(root / CORPUS_FILE, to_document)
-
-
-# def load_queries(root: Path) -> list[Query]:
-#     return load_jsonl(root / QUERIES_FILE, to_query)
-
-
-# def load_judgments(root: Path, split: Split = "train") -> dict[str, dict[str, int]]:
-#     path = root / JUDGMENTS_DIR / f"{split}.tsv"
-#     judgments: dict[str, dict[str, int]] = {}
-
-#     with path.open("r", encoding="utf-8", newline="") as file:
-#         reader = csv.reader(file, delimiter="\t")
-
-#         for line_number, row in enumerate(reader, start=1):
-#             if not row or not any(value.strip() for value in row):
-#                 continue
-
-#             # BEIR header
-#             if line_number == 1 and row[0].strip().lower() in {"query-id", "query_id"}:
-#                 continue
-
-#             try:
-#                 if len(row) == 3:
-#                     query_id, doc_id, raw_grade = row
-#                 elif len(row) == 4:
-#                     query_id, _, doc_id, raw_grade = row
-#                 else:
-#                     raise ValueError(f"Expected 3 or 4 columns, got {len(row)}")
-
-#                 query_id = query_id.strip()
-#                 doc_id = doc_id.strip()
-#                 grade = int(raw_grade.strip())
-
-#                 if not query_id or not doc_id:
-#                     raise ValueError("Empty query or document ID")
-
-#                 if grade < 0:
-#                     raise ValueError("Negative relevance grade")
-
-#                 query_judgments = judgments.setdefault(query_id, {})
-
-#                 if doc_id in query_judgments:
-#                     raise ValueError(f"Duplicate judgment for {query_id}/{doc_id}")
-
-#                 query_judgments[doc_id] = grade
-
-#             except ValueError as exc:
-#                 raise ValueError(f"Invalid judgment in {path}:{line_number}: {exc}") from exc
-
-#     return judgments
-
-
-# def load_scifact(root: Path, split: Split = "train") -> EvaluationDataset:
-#     # SciFact-specific file reading and parsing.
-#     documents = load_documents(root)
-#     queries = load_queries(root)
-#     judgments = load_judgments(root, split)
-
-#     dataset = EvaluationDataset(
-#         name="scifact",
-#         documents=documents,
-#         queries=queries,
-#         judgments=judgments,
-#     )
-#     dataset.validate()
-#     return dataset

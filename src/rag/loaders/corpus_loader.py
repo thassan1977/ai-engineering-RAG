@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from pathlib import Path
 
 from rag.model.document import Document
 
@@ -28,12 +27,12 @@ class CorpusLoader(ABC):
         ...
 
     @abstractmethod
-    def load_corpus(
-        self,
-        root: Path,
-    ) -> tuple[list[Document], list[LoadIssue]]:
+    def load_corpus(self) -> tuple[list[Document], list[LoadIssue]]:
         """
-        Load documents from a corpus root.
+        Load documents for the corpus this loader was configured with.
+
+        Where the corpus lives (root, scope, file layout) comes from the
+        loader's manifest spec, not from a caller-supplied path.
 
         Fatal errors raise CorpusLoadError.
         Recoverable errors are returned as LoadIssue objects.

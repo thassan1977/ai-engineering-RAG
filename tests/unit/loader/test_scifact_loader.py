@@ -1,8 +1,15 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
 
+from rag.configs.config import (
+    FileRef,
+    ScifactFiles,
+    ScifactQrels,
+    ScifactSpec,
+)
 from rag.loaders.corpus_loader import (
     CorpusLoadError,
 )
@@ -18,6 +25,26 @@ from rag.loaders.scifact_loader import (
 )
 from rag.model.document import Document, compute_content_hash
 from rag.model.query import Query
+
+DUMMY_SHA = "0" * 64
+
+
+def scifact_spec(root: Path) -> ScifactSpec:
+    """A ScifactSpec pointing at the standard on-disk layout under ``root``."""
+    return ScifactSpec(
+        corpus="scifact",
+        repository="https://example.com/scifact.zip",
+        commit_date=date(2026, 1, 1),
+        local_path=root,
+        files=ScifactFiles(
+            corpus=FileRef(path="corpus.jsonl", sha256=DUMMY_SHA),
+            queries=FileRef(path="queries.jsonl", sha256=DUMMY_SHA),
+            qrels=ScifactQrels(
+                train=FileRef(path="qrels/train.tsv", sha256=DUMMY_SHA),
+                test=FileRef(path="qrels/test.tsv", sha256=DUMMY_SHA),
+            ),
+        ),
+    )
 
 REAL_SCIFACT = Path(__file__).parent.parent.parent.parent / "data" / "scifact"
 
@@ -76,8 +103,8 @@ def write_scifact(
 
 class TestSciFactLoader:
     @pytest.fixture
-    def loader(self) -> SciFactLoader:
-        return SciFactLoader()
+    def loader(self, tmp_path: Path) -> SciFactLoader:
+        return SciFactLoader(scifact_spec(tmp_path))
 
     @pytest.fixture
     def corpus_file(self, tmp_path: Path) -> Path:
@@ -316,29 +343,17 @@ class TestSciFactLoader:
     ) -> None:
         write_scifact(tmp_path, "q1\td1\t1\n")
 
-        documents, issues = loader.load_corpus(tmp_path)
+        documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
         assert issues == []
 
-    def test_missing_root_raises_error(
+    def test_missing_corpus_file_raises_error(
         self,
         loader: SciFactLoader,
-        tmp_path: Path,
     ) -> None:
         with pytest.raises(CorpusLoadError):
-            loader.load_corpus(tmp_path / "missing")
-
-    def test_root_file_raises_error(
-        self,
-        loader: SciFactLoader,
-        tmp_path: Path,
-    ) -> None:
-        root = tmp_path / "not-a-directory"
-        root.write_text("data", encoding="utf-8")
-
-        with pytest.raises(CorpusLoadError):
-            loader.load_corpus(root)
+            loader.load_corpus()
 
     def test_load_documents_returns_issues(
         self,
@@ -540,7 +555,7 @@ class TestLoadScifact:
             "q1\td1\t1\n",
         )
 
-        dataset = SciFactLoader().load_evaluation_dataset(tmp_path)
+        dataset = SciFactLoader(scifact_spec(tmp_path)).load_evaluation_dataset()
 
         assert dataset.name == "scifact"
         assert len(dataset.documents) == 2

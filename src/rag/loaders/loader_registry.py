@@ -1,5 +1,6 @@
 from types import MappingProxyType
 
+from rag.configs.config import CorpusSpec, KubernetesSpec, ScifactSpec
 from rag.loaders.corpus_loader import CorpusLoader
 from rag.loaders.kubernetes_loader import KubernetesLoader
 from rag.loaders.scifact_loader import SciFactLoader
@@ -12,23 +13,19 @@ _LOADER_CLASSES: dict[str, type[CorpusLoader]] = {
 CORPUS_LOADERS = MappingProxyType(_LOADER_CLASSES)
 
 
-def create_corpus_loader(name: str) -> CorpusLoader:
+def build_loader(spec: CorpusSpec) -> CorpusLoader:
+    """Create the corpus loader for a validated manifest spec.
+
+    The spec's own type selects the loader, so callers never pass a corpus
+    name or per-corpus paths — everything the loader needs is in the spec.
     """
-    Create a corpus loader by its registered name.
-    """
-    normalized_name = name.strip().lower()
+    if isinstance(spec, ScifactSpec):
+        return SciFactLoader(spec)
 
-    if not normalized_name:
-        raise ValueError("Corpus name cannot be empty")
+    if isinstance(spec, KubernetesSpec):
+        return KubernetesLoader(spec)
 
-    loader_class = CORPUS_LOADERS.get(normalized_name)
-
-    if loader_class is None:
-        supported = ", ".join(sorted(CORPUS_LOADERS))
-
-        raise ValueError(f"Unsupported corpus '{name}'. Supported corpora: {supported}")
-
-    return loader_class()
+    raise ValueError(f"Unsupported corpus spec: {type(spec).__name__}")
 
 
 def registered_corpora() -> tuple[str, ...]:

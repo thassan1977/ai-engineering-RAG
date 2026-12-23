@@ -1,6 +1,8 @@
 source:
-  name: scifact
+  corpus: scifact
   local_path: data/scifact
+  repository: https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip
+  commit_date: "2026-12-03"
 
   files:
     corpus:
@@ -11,6 +13,8 @@ source:
       sha256: 8ff84a7c903f722981cd8d595c022660140c51867b27608a6d4910db86080313
     qrels:
       test:
-        path: qrels/train.tsv 
+        path: qrels/test.tsv 
         sha256: a53f2114831916c096b6c37d9e54da68cef4efdcdbd5ed46533601af972acf1d
       train:
+        path: qrels/train.tsv
+        sha256: a53f2114831916c096b6c37d9e54da68cef4efdcdbd5ed46533601af972acf1d
