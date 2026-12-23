@@ -59,6 +59,7 @@ def scifact_spec(root: Path, *, verified: bool = False) -> ScifactSpec:
         ),
     )
 
+
 REAL_SCIFACT = Path(__file__).parent.parent.parent.parent / "data" / "scifact"
 
 needs_real_scifact = pytest.mark.skipif(

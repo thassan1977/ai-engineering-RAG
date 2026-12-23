@@ -518,9 +518,7 @@ class TestKubernetesLoader:
         documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
-        assert any(
-            issue.kind == "invalid_front_matter" and "unterminated" in issue.message for issue in issues
-        )
+        assert any(issue.kind == "invalid_front_matter" and "unterminated" in issue.message for issue in issues)
 
     def test_non_mapping_front_matter_is_reported_and_skipped(
         self,
@@ -535,9 +533,7 @@ class TestKubernetesLoader:
         documents, issues = loader.load_corpus()
 
         assert len(documents) == 2
-        assert any(
-            issue.kind == "invalid_front_matter" and "mapping" in issue.message for issue in issues
-        )
+        assert any(issue.kind == "invalid_front_matter" and "mapping" in issue.message for issue in issues)
 
     def test_numeric_title_is_reported_but_page_ingested(
         self,
@@ -554,9 +550,7 @@ class TestKubernetesLoader:
 
         # Page is ingested with the filename fallback, and the problem is flagged.
         assert document.title == "numeric"
-        assert any(
-            issue.kind == "invalid_front_matter" and issue.source.endswith("numeric.md") for issue in issues
-        )
+        assert any(issue.kind == "invalid_front_matter" and issue.source.endswith("numeric.md") for issue in issues)
 
     def test_missing_title_is_not_an_issue(
         self,
