@@ -16,10 +16,8 @@ from rag.loaders.corpus_loader import (
 )
 from rag.loaders.scifact_loader import (
     SciFactLoader,
-    load_documents,
     load_jsonl,
-    load_judgments,
-    load_queries,
+    parse_judgments,
     to_document,
     to_query,
 )
@@ -27,6 +25,10 @@ from rag.model.document import Document, compute_content_hash
 from rag.model.query import Query
 
 DUMMY_SHA = "0" * 64
+
+
+def qrels_path(root: Path, split: str = "train") -> Path:
+    return root / "qrels" / f"{split}.tsv"
 
 
 def scifact_spec(root: Path, *, verified: bool = False) -> ScifactSpec:
@@ -388,7 +390,7 @@ class TestSciFactLoader:
             encoding="utf-8",
         )
 
-        documents, issues = load_documents(tmp_path)
+        documents, issues = load_jsonl(path, to_document)
 
         assert len(documents) == 1
         assert len(issues) == 1
@@ -404,7 +406,7 @@ class TestSciFactLoader:
             encoding="utf-8",
         )
 
-        queries, issues = load_queries(tmp_path)
+        queries, issues = load_jsonl(path, to_query)
 
         assert len(queries) == 1
         assert len(issues) == 1
@@ -427,7 +429,7 @@ class TestSciFactLoader:
         assert len(dataset.judgments) == 300
 
 
-class TestLoadJudgments:
+class TestParseJudgments:
     def test_beir_three_columns_with_header(
         self,
         tmp_path: Path,
@@ -437,7 +439,7 @@ class TestLoadJudgments:
             "query-id\tcorpus-id\tscore\nq1\td1\t1\nq1\td2\t1\nq2\td2\t1\n",
         )
 
-        assert load_judgments(tmp_path) == {
+        assert parse_judgments(qrels_path(tmp_path)) == {
             "q1": {"d1": 1, "d2": 1},
             "q2": {"d2": 1},
         }
@@ -448,32 +450,8 @@ class TestLoadJudgments:
     ) -> None:
         write_scifact(tmp_path, "q1\t0\td1\t2\n")
 
-        assert load_judgments(tmp_path) == {
+        assert parse_judgments(qrels_path(tmp_path)) == {
             "q1": {"d1": 2},
-        }
-
-    def test_reads_requested_split(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        write_scifact(
-            tmp_path,
-            "q1\td1\t1\n",
-            split="train",
-        )
-
-        write_scifact(
-            tmp_path,
-            "q2\td2\t1\n",
-            split="test",
-        )
-
-        assert load_judgments(tmp_path, "train") == {
-            "q1": {"d1": 1},
-        }
-
-        assert load_judgments(tmp_path, "test") == {
-            "q2": {"d2": 1},
         }
 
     def test_skips_blank_lines(
@@ -485,7 +463,7 @@ class TestLoadJudgments:
             "q1\td1\t1\n\n\t\n",
         )
 
-        assert load_judgments(tmp_path) == {
+        assert parse_judgments(qrels_path(tmp_path)) == {
             "q1": {"d1": 1},
         }
 
@@ -495,7 +473,7 @@ class TestLoadJudgments:
     ) -> None:
         write_scifact(tmp_path, "")
 
-        assert load_judgments(tmp_path) == {}
+        assert parse_judgments(qrels_path(tmp_path)) == {}
 
     @pytest.mark.parametrize(
         ("qrels", "message"),
@@ -528,7 +506,7 @@ class TestLoadJudgments:
         write_scifact(tmp_path, qrels)
 
         with pytest.raises(CorpusLoadError, match=message) as error:
-            load_judgments(tmp_path)
+            parse_judgments(qrels_path(tmp_path))
 
         assert "train.tsv:" in str(error.value)
 
@@ -536,17 +514,8 @@ class TestLoadJudgments:
         self,
         tmp_path: Path,
     ) -> None:
-        (tmp_path / "qrels").mkdir()
-
         with pytest.raises(CorpusLoadError):
-            load_judgments(tmp_path)
-
-    def test_invalid_split_raises_error(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        with pytest.raises(ValueError, match="Unsupported"):
-            load_judgments(tmp_path, "validation")
+            parse_judgments(tmp_path / "qrels" / "missing.tsv")
 
 
 class TestLoadEvaluationDataset:

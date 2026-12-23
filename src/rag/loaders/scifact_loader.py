@@ -16,10 +16,6 @@ from rag.model.document import Document, compute_content_hash
 from rag.model.evaluation_dataset import EvaluationDataset
 from rag.model.query import Query
 
-CORPUS_FILE = "corpus.jsonl"
-QUERIES_FILE = "queries.jsonl"
-JUDGMENTS_DIR = "qrels"
-
 Split = Literal["train", "test"]
 
 
@@ -143,29 +139,6 @@ def load_jsonl[T](
         raise CorpusLoadError(f"Failed reading {path}: {exc}") from exc
 
     return records, issues
-
-
-def load_documents(root: Path) -> tuple[list[Document], list[LoadIssue]]:
-    return load_jsonl(root / CORPUS_FILE, to_document)
-
-
-def load_queries(root: Path) -> tuple[list[Query], list[LoadIssue]]:
-    return load_jsonl(root / QUERIES_FILE, to_query)
-
-
-def load_judgments(
-    root: Path,
-    split: str = "train",
-) -> dict[str, dict[str, int]]:
-    if split not in {"train", "test"}:
-        raise ValueError(f"Unsupported SciFact split: {split}")
-
-    path = root / JUDGMENTS_DIR / f"{split}.tsv"
-
-    if not path.is_file():
-        raise CorpusLoadError(f"Judgments file not found: {path}")
-
-    return parse_judgments(path)
 
 
 def parse_judgments(path: Path) -> dict[str, dict[str, int]]:

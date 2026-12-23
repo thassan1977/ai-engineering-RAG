@@ -1,4 +1,5 @@
 import datetime
+import re
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +84,7 @@ class KubernetesLoader(CorpusLoader):
 
                 raw = path.read_text(encoding="utf-8")
                 front_matter, body = _split_front_matter(raw)
-                content = body.strip()
+                content = _clean_body(body).strip()
 
                 # A front-matter-only page (e.g. a section _index.md) is common
                 # and recoverable, not a hard failure.
@@ -120,10 +121,7 @@ class KubernetesLoader(CorpusLoader):
                     source=self.name,
                     title=title,
                     url=self._build_url(document_id),
-                    metadata={
-                        "path": relative_path,
-                        "format": "markdown",
-                    },
+                    metadata=self._metadata(relative_path, front_matter),
                     # Hash title + body so a title-only edit triggers re-ingestion
                     # (the title is part of each chunk downstream).
                     content_hash=compute_content_hash(f"{title}\n{content}"),
@@ -205,6 +203,25 @@ class KubernetesLoader(CorpusLoader):
         return f"{base}/{path_part}/"
 
     @staticmethod
+    def _metadata(relative_path: str, front_matter: dict[str, Any]) -> dict[str, str]:
+        """Provenance plus selected front-matter fields.
+
+        ``Document.metadata`` is string-valued, so ``weight`` (an int in Hugo
+        front matter) is stored as text; callers that need ordering can parse it.
+        """
+        metadata = {"path": relative_path, "format": "markdown"}
+
+        content_type = front_matter.get("content_type")
+        if isinstance(content_type, str) and content_type.strip():
+            metadata["content_type"] = content_type.strip()
+
+        weight = front_matter.get("weight")
+        if isinstance(weight, (int, str)) and not isinstance(weight, bool):
+            metadata["weight"] = str(weight)
+
+        return metadata
+
+    @staticmethod
     def _title(front_matter: dict[str, Any], fallback: str) -> str:
         """Title from front matter, then the filename.
 
@@ -220,11 +237,55 @@ class KubernetesLoader(CorpusLoader):
 
 
 def _strip_extension(relative_path: str) -> str:
+    lowered = relative_path.lower()
+
     for extension in SUPPORTED_EXTENSIONS:
-        if relative_path.endswith(extension):
+        if lowered.endswith(extension):
             return relative_path[: -len(extension)]
 
     return relative_path
+
+
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_FENCE_RE = re.compile(r"^\s*(```|~~~)")
+
+
+def _clean_body(body: str) -> str:
+    """Remove HTML comments outside fenced code blocks.
+
+    Kubernetes pages use ``<!-- ... -->`` markers heavily; left in, a page with
+    only markers looks non-empty. Comments inside code fences are preserved,
+    since there they are literal sample content.
+    """
+    out: list[str] = []
+    non_code: list[str] = []
+    in_fence = False
+    fence_marker = ""
+
+    def flush_non_code() -> None:
+        if non_code:
+            out.append(_HTML_COMMENT_RE.sub("", "".join(non_code)))
+            non_code.clear()
+
+    for line in body.splitlines(keepends=True):
+        match = _FENCE_RE.match(line)
+
+        if not in_fence and match:
+            flush_non_code()
+            in_fence = True
+            fence_marker = match.group(1)
+            out.append(line)
+        elif in_fence and match and match.group(1) == fence_marker:
+            in_fence = False
+            out.append(line)
+        elif in_fence:
+            out.append(line)
+        else:
+            non_code.append(line)
+
+    flush_non_code()
+
+    return "".join(out)
 
 
 def _split_front_matter(text: str) -> tuple[dict[str, Any], str]:

@@ -324,7 +324,6 @@ class TestKubernetesLoader:
 
     def test_markdown_extension_is_case_insensitive(
         self,
-        loader: KubernetesLoader,
         corpus_root: Path,
     ) -> None:
         (corpus_root / "concepts" / "UPPER.MD").write_text(
@@ -332,10 +331,18 @@ class TestKubernetesLoader:
             encoding="utf-8",
         )
 
+        loader = make_loader(corpus_root, base_url="https://kubernetes.io")
+
         documents, issues = loader.load_corpus()
 
         assert len(documents) == 3
         assert issues == []
+
+        # The uppercase extension is stripped from both the ID and the URL.
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/UPPER.MD")
+
+        assert document.id == "concepts/UPPER"
+        assert document.url == "https://kubernetes.io/docs/concepts/upper/"
 
     def test_empty_document_produces_issue(
         self,
@@ -370,6 +377,56 @@ class TestKubernetesLoader:
 
         assert len(documents) == 2
         assert any(issue.kind == "empty_document" and issue.source.endswith("_index.md") for issue in issues)
+
+    def test_comment_only_page_is_flagged_empty(
+        self,
+        loader: KubernetesLoader,
+        corpus_root: Path,
+    ) -> None:
+        # Kubernetes pages use <!-- overview --> / <!-- body --> markers; a page
+        # with only markers has no real content.
+        (corpus_root / "concepts" / "markers.md").write_text(
+            "<!-- overview -->\n\n<!-- body -->\n",
+            encoding="utf-8",
+        )
+
+        documents, issues = loader.load_corpus()
+
+        assert len(documents) == 2
+        assert any(issue.kind == "empty_document" and issue.source.endswith("markers.md") for issue in issues)
+
+    def test_comments_inside_code_blocks_are_preserved(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        body = "Intro paragraph.\n\n```html\n<!-- keep me -->\n```"
+
+        (corpus_root / "concepts" / "sample.md").write_text(
+            f"---\ntitle: Sample\n---\n\n{body}",
+            encoding="utf-8",
+        )
+
+        documents, _ = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/sample.md")
+
+        assert "<!-- keep me -->" in document.content
+
+    def test_front_matter_fields_are_stored_in_metadata(
+        self,
+        corpus_root: Path,
+    ) -> None:
+        (corpus_root / "concepts" / "typed.md").write_text(
+            "---\ntitle: Typed\ncontent_type: concept\nweight: 40\n---\n\nBody.",
+            encoding="utf-8",
+        )
+
+        documents, _ = make_loader(corpus_root, scope=("concepts",)).load_corpus()
+
+        document = next(doc for doc in documents if doc.metadata["path"] == "concepts/typed.md")
+
+        assert document.metadata["content_type"] == "concept"
+        assert document.metadata["weight"] == "40"
 
     def test_invalid_utf8_produces_issue(
         self,

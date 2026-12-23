@@ -124,6 +124,11 @@ class KubernetesSpec(_SourceBase):
             if ".." in relative.parts:
                 raise ValueError(f"scope entry must not contain '..': {entry!r}")
 
+            # "." (or "./") normalises to no parts and would walk the whole
+            # content root, defeating the point of scoping.
+            if not relative.parts:
+                raise ValueError(f"scope entry must name a subtree, not the content root: {entry!r}")
+
         return value
 
     @property
