@@ -13,8 +13,8 @@ This is the step-by-step plan for taking this lab from a toy dataset to a produc
 
 | Phase | Steps | Status |
 |---|---|---|
-| 0. Foundations | 0.1 – 0.4 | 🟡 in progress |
-| 1. Real documents and ingestion | 1.1 – 1.5 | ⬜ Not started |
+| 0. Foundations | 0.1 – 0.4 | 🟡 0.1 and 0.2 done, 0.3 almost done, 0.4 not started |
+| 1. Real documents and ingestion | 1.1 – 1.5 | 🟡 In progress, now on 1.2 |
 | 2. Evaluation data | 2.1 – 2.3 | ⬜ Not started |
 | 3. Retrieval at scale | 3.1 – 3.6 | ⬜ Not started |
 | 4. Generation | 4.1 – 4.4 | ⬜ Not started |
@@ -23,6 +23,23 @@ This is the step-by-step plan for taking this lab from a toy dataset to a produc
 | 7. Showcase | 7.1 – 7.3 | ⬜ Not started |
 
 Status key: ⬜ not started · 🟡 in progress · ✅ done
+
+### Where I am now
+
+**Step 1.2, Kubernetes shortcodes.** Both corpora load: 5,183 SciFact documents and 188 Kubernetes pages. The inventory found 23 different shortcodes, used 1,700 times.
+
+**Next, in this order:**
+
+1. Shortcode parser: find tags, pair them by name, handle nesting, report unknown names
+2. Handlers that need no lookup: notes, headings, tabs, tooltips with text
+3. Handlers that read other files or settings: `code_sample`, `feature-state`, glossary, versions
+4. Length distribution in the stats report
+
+**Still open from earlier steps:**
+
+- 0.3: `candidate_k` in the YAML is not connected to the hybrid ranker
+- 0.4: no CI yet
+- 1.1: `section_path` is always empty until chunking follows headings (1.4)
 
 ## Corpora
 
@@ -37,12 +54,12 @@ Status key: ⬜ not started · 🟡 in progress · ✅ done
 
 Start small, then grow:
 
-- [ ] **A:** `concepts/`. Mostly explanation, a few hundred pages.
+- [ ] **A:** `concepts/`. Mostly explanation, 189 pages. Loads now; shortcodes still to clean.
 - [ ] **B:** add `tasks/`, `tutorials/` and `setup/`. Procedural how-to content.
 - [ ] **C:** add `reference/kubectl` and `reference/glossary`. Exact-term queries.
 - Skipped for now: the generated API reference (huge generated tables).
 
-Pin the source commit SHA in the dataset manifest. Re-ingesting a newer commit later is a real-world test of step 1.5.
+The source commit SHA is recorded in `manifests/kubernetes.yaml`. Re-ingesting a newer commit later is a real-world test of step 1.5.
 
 ---
 
@@ -50,37 +67,37 @@ Pin the source commit SHA in the dataset manifest. Re-ingesting a newer commit l
 
 Goal: make the existing code trustworthy.
 
-### 0.1 Project structure and tooling
+### 0.1 Project structure and tooling ✅
 
-- [✅] Move to a `src/` layout with `pyproject.toml`
-- [✅] Manage environments with `uv`
-- [✅] Add `ruff` (lint and format), `mypy` and `pre-commit`
-- [✅] Fix `.gitignore` (add `.DS_Store`) and remove the committed `.DS_Store`
+- [x] Move to a `src/` layout with `pyproject.toml`
+- [x] Manage environments with `uv`
+- [x] Add `ruff` (lint and format), `mypy` and `pre-commit`
+- [x] Fix `.gitignore` (add `.DS_Store`) and remove the committed `.DS_Store`
 - **Done when:**
-  - [ ] `uv sync && ruff check && mypy src` all pass
+  - [x] `uv sync && ruff check && mypy src` all pass
 
-### 0.2 Tests for everything that exists
+### 0.2 Tests for everything that exists ✅
 
-- [✅] Hand-computed test cases for Recall, Precision, RR and NDCG
-- [✅] BM25 on a 3-document corpus
-- [✅] Chunk boundary cases
-- [✅] Evaluator, `compare_reports` and `check_regression`
-- [✅] RRF with fake rankers
-- [✅] Fix the RRF bug (the semantic loop runs twice)
-- [✅] Make NDCG and the other metrics agree on all-zero judgments (`0` vs `None`)
+- [x] Hand-computed test cases for Recall, Precision, RR and NDCG
+- [x] BM25 on a 3-document corpus
+- [x] Chunk boundary cases
+- [x] Evaluator, `compare_reports` and `check_regression`
+- [x] RRF with fake rankers
+- [x] Fix the RRF bug (the semantic loop runs twice)
+- [x] Make NDCG and the other metrics agree on all-zero judgments (`0` vs `None`)
 - **Done when:**
-  - [✅] The RRF test failed on the old code and passes after the fix
-  - [✅] Coverage on core modules is 85% or higher
+  - [x] The RRF test failed on the old code and passes after the fix
+  - [x] Coverage on core modules is 85% or higher
 
-### 0.3 Configuration
+### 0.3 Configuration 🟡
 
-- [ ] Experiment configs in YAML: model, chunk size, k1/b, RRF k and weights, candidate_k, top_k
-- [ ] Load them with `pydantic-settings`
-- [ ] Remove hard-coded constants (for example `candidate_k` in RRF)
+- [x] Experiment configs in YAML: model, chunk size, k1/b, RRF k and weights, candidate_k, top_k
+- [x] Load them with `pydantic-settings`
+- [ ] Remove hard-coded constants. Left to do: `HybridRanker` still calculates `candidate_k` itself and ignores the YAML value
 - **Done when:**
   - [ ] Changing any parameter needs no code edit
 
-### 0.4 CI
+### 0.4 CI ⬜
 
 - [ ] GitHub Actions running lint, type checks and tests on every PR
 - **Done when:**
@@ -90,51 +107,64 @@ Goal: make the existing code trustworthy.
 
 ## Phase 1: Real documents and ingestion
 
-### 1.1 Data model v2
+### 1.1 Data model v2 🟡
 
-- [ ] `Document`: id, source, title, url, metadata, content hash, ingested_at
-- [ ] `Chunk`: id, doc_id, text, section path (for example `Concepts > Pods > Lifecycle`), character offsets, token count
+- [x] `Document`: id, source, title, url, metadata, content hash, ingested_at
+- [x] `Chunk`: id, doc_id, text, character offsets, token count
+- [ ] `Chunk` section path (for example `Concepts > Pods > Lifecycle`): the field exists but is always empty until 1.4
 - **Done when:**
-  - [ ] Every chunk traces back to an exact location in its source
+  - [ ] Every chunk traces back to an exact location in its source (character offsets work and are tested; the section is missing)
 
-### 1.2 Loaders
+### 1.2 Loaders 🟡
 
-- [ ] SciFact loader for the corpus, queries and judgment files
-- [ ] Kubernetes loader: parse Markdown and front matter (`title`, `content_type`, `weight`)
-- [ ] Derive the public URL from the file path and keep heading anchors
-- [ ] Shortcode handling:
-  - [ ] `glossary_tooltip` → keep the visible text only
-  - [ ] `note` / `caution` / `warning` → keep the content, prefixed with "Note:", "Caution:" or "Warning:"
-  - [ ] `feature-state` → keep as text and store as version metadata
-  - [ ] `code_sample` → inline the YAML from `content/en/examples/`
-  - [ ] Tabs, includes and partials → flatten
+- [x] SciFact loader for the corpus, queries and judgment files, with SHA-256 checks before evaluation
+- [x] Kubernetes loader: read Markdown pages and front matter (`title`, `content_type`, `weight`)
+- [x] Derive the public URL from the file path
+- [ ] Keep heading anchors
+- [x] Remove HTML comments, except inside code blocks
+- [x] Report load problems as issues instead of skipping pages silently
+- [x] Inventory of the shortcodes in the real pages (`scripts/shortcode_inventory.py`)
+- [ ] Shortcode parser: arguments, pairing by name, nesting
+- [ ] Shortcode handling (uses in `concepts/`):
+  - [ ] `glossary_tooltip` (587) → keep the visible text only
+  - [ ] `note` / `caution` / `warning` (369) → keep the content, prefixed with "Note:", "Caution:" or "Warning:"
+  - [ ] `feature-state` (267) → keep as text and store as version metadata
+  - [ ] `heading` (142) → its display text, for example `whatsnext` → "What's next"
+  - [ ] `code_sample` (98) → inline the YAML from `content/en/examples/`
+  - [ ] `tabs` / `tab` (40) → flatten (`include` is not used in `concepts/`)
+  - [ ] `skew` / `param` (71) → the Kubernetes version at the pinned commit
+  - [ ] `glossary_definition` (29) → the definition text
+  - [ ] The other 12 types (97)
   - [ ] Unknown shortcodes → log them, never drop them silently
 - **Done when:**
-  - [ ] Both corpora load into the models
-  - [ ] A stats report shows document count, length distribution and empty or broken pages
+  - [x] Both corpora load into the models: 5,183 SciFact documents, 188 Kubernetes pages plus 1 empty page
+  - [ ] No shortcode syntax remains in any loaded page
+  - [ ] A stats report shows document count, length distribution and empty or broken pages (`scripts/inventory.py` does all but the length distribution)
 
-### 1.3 Separate text pipelines
+### 1.3 Separate text pipelines 🟡
 
-- [ ] BM25 gets the lexical tokenizer (lowercase, punctuation removed; optionally stopwords and stemming)
-- [ ] Embeddings get the **original** text
+- [x] BM25 gets the lexical tokenizer (lowercase, punctuation removed; optionally stopwords and stemming)
+- [x] Embeddings get the **original** text
 - **Done when:**
-  - [ ] A test proves the embedding input keeps its casing and punctuation
+  - [ ] A test proves the embedding input keeps its casing and punctuation (today a test covers the chunk text, but not what reaches the embedder)
 
-### 1.4 Chunking v2
+### 1.4 Chunking v2 ⬜
 
 - [ ] Split on `##` / `###` headings first, then on paragraphs
 - [ ] Measure size with the embedding model's own tokenizer, staying under its max sequence length
-- [ ] Overlap between chunks
+- [x] Overlap between chunks
 - [ ] Prefix each chunk with `Title > Section > Subsection`
-- [ ] Never split inside a code block
+- [ ] Never split inside a code block (the fence detection already exists in `utils/markdown.py`)
 - [ ] Flag `_index.md` pages that are only lists of links
 - **Done when:**
   - [ ] A chunk-size histogram and a manual review of 20 sample chunks look right
 
-### 1.5 Idempotent ingestion
+### 1.5 Idempotent ingestion ⬜
 
 - [ ] Re-ingest based on content hashes, so only changed documents are re-processed
-- [ ] Dataset manifest: corpus commit SHA, document count, hash
+- [x] Content hash stored on every document
+- [x] Dataset manifests: commit SHA for Kubernetes, file hashes for SciFact
+- [ ] Add the document count to the manifests
 - **Done when:**
   - [ ] Running ingestion twice changes nothing
   - [ ] Editing one file re-processes only that file
@@ -182,7 +212,7 @@ This is the most important phase: every later change is measured against it.
 - [ ] Results tables are auto-generated in Markdown
 - [ ] Bootstrap confidence intervals
 - **Done when:**
-  - [ ] `python -m ragkit.eval --config configs/hybrid.yaml` reproduces a committed results table
+  - [ ] `python -m rag.eval --config configs/hybrid.yaml` reproduces a committed results table
 
 ---
 
